@@ -1,0 +1,3806 @@
+{
+  "format": "basisgen.operators",
+  "version": "0.2.3",
+  "generator": {
+    "name": "basisgen",
+    "version": "2.0.0a1"
+  },
+  "conventions": {
+    "gamma": "antisymmetrized",
+    "derivatives": "symmetrized",
+    "gamma5": "NDR",
+    "charge_conjugation": {
+      "eta": -1,
+      "epsilon": -1
+    },
+    "levi_civita": "symbolic"
+  },
+  "model": {
+    "gauge": {
+      "factors": [
+        {
+          "id": "SU3",
+          "algebra": "A2"
+        },
+        {
+          "id": "SU2",
+          "algebra": "A1"
+        }
+      ],
+      "abelian": [
+        {
+          "id": "U1"
+        }
+      ]
+    },
+    "representations": [
+      {
+        "id": "SU2_2",
+        "factor": "SU2",
+        "dynkin": [
+          1
+        ],
+        "dimension": 2,
+        "basis": "generators",
+        "generators": {
+          "tensor": "sigma_SU2",
+          "scale": "1/2"
+        },
+        "provenance": "gell-mann"
+      },
+      {
+        "id": "SU2_3",
+        "factor": "SU2",
+        "dynkin": [
+          2
+        ],
+        "dimension": 3,
+        "basis": "adjoint",
+        "structure_constants": "f_SU2"
+      },
+      {
+        "id": "SU3_3",
+        "factor": "SU3",
+        "dynkin": [
+          1,
+          0
+        ],
+        "dimension": 3,
+        "basis": "generators",
+        "generators": {
+          "tensor": "T_SU3",
+          "scale": "1"
+        },
+        "provenance": "gell-mann"
+      },
+      {
+        "id": "SU3_8",
+        "factor": "SU3",
+        "dynkin": [
+          1,
+          1
+        ],
+        "dimension": 8,
+        "basis": "adjoint",
+        "structure_constants": "f_SU3"
+      }
+    ],
+    "fields": [
+      {
+        "name": "phi",
+        "lorentz": "scalar",
+        "statistics": "boson",
+        "dimension": "1",
+        "flavors": 1,
+        "gauge": [
+          "SU2_2"
+        ],
+        "charges": {
+          "U1": "1/2"
+        }
+      },
+      {
+        "name": "W",
+        "lorentz": "field_strength",
+        "statistics": "boson",
+        "dimension": "2",
+        "flavors": 1,
+        "self_conjugate": true,
+        "gauge": [
+          "SU2_3"
+        ],
+        "charges": {
+          "U1": "0"
+        }
+      },
+      {
+        "name": "Q",
+        "lorentz": "spinor_L",
+        "statistics": "fermion",
+        "dimension": "3/2",
+        "flavors": 3,
+        "gauge": [
+          "SU3_3",
+          "SU2_2"
+        ],
+        "charges": {
+          "U1": "1/6"
+        }
+      },
+      {
+        "name": "u",
+        "lorentz": "spinor_R",
+        "statistics": "fermion",
+        "dimension": "3/2",
+        "flavors": 3,
+        "gauge": [
+          "SU3_3"
+        ],
+        "charges": {
+          "U1": "2/3"
+        }
+      },
+      {
+        "name": "d",
+        "lorentz": "spinor_R",
+        "statistics": "fermion",
+        "dimension": "3/2",
+        "flavors": 3,
+        "gauge": [
+          "SU3_3"
+        ],
+        "charges": {
+          "U1": "-1/3"
+        }
+      },
+      {
+        "name": "l",
+        "lorentz": "spinor_L",
+        "statistics": "fermion",
+        "dimension": "3/2",
+        "flavors": 3,
+        "gauge": [
+          "SU2_2"
+        ],
+        "charges": {
+          "U1": "-1/2"
+        }
+      }
+    ]
+  },
+  "options": {
+    "epsilon_policy": "bosonic_only",
+    "max_epsilons": 1,
+    "max_gamma_rank": 4,
+    "max_dimension": "6",
+    "reduce_statistics": true,
+    "ibp": true,
+    "ignore_lower_dimension": false,
+    "hermiticity": true
+  },
+  "tensors": {
+    "T_SU3": {
+      "kind": "generators",
+      "symbol": "T",
+      "description": "Generalized Gell-Mann matrices / 2: (T^A)_ij",
+      "indices": [
+        "SU3_8",
+        "SU3_3*",
+        "SU3_3"
+      ],
+      "components": [
+        [
+          [
+            0,
+            0,
+            1
+          ],
+          "1/2"
+        ],
+        [
+          [
+            0,
+            1,
+            0
+          ],
+          "1/2"
+        ],
+        [
+          [
+            1,
+            0,
+            1
+          ],
+          "-1/2*I"
+        ],
+        [
+          [
+            1,
+            1,
+            0
+          ],
+          "1/2*I"
+        ],
+        [
+          [
+            2,
+            0,
+            0
+          ],
+          "1/2"
+        ],
+        [
+          [
+            2,
+            1,
+            1
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            3,
+            0,
+            2
+          ],
+          "1/2"
+        ],
+        [
+          [
+            3,
+            2,
+            0
+          ],
+          "1/2"
+        ],
+        [
+          [
+            4,
+            0,
+            2
+          ],
+          "-1/2*I"
+        ],
+        [
+          [
+            4,
+            2,
+            0
+          ],
+          "1/2*I"
+        ],
+        [
+          [
+            5,
+            1,
+            2
+          ],
+          "1/2"
+        ],
+        [
+          [
+            5,
+            2,
+            1
+          ],
+          "1/2"
+        ],
+        [
+          [
+            6,
+            1,
+            2
+          ],
+          "-1/2*I"
+        ],
+        [
+          [
+            6,
+            2,
+            1
+          ],
+          "1/2*I"
+        ],
+        [
+          [
+            7,
+            0,
+            0
+          ],
+          "1/6*sqrt(3)"
+        ],
+        [
+          [
+            7,
+            1,
+            1
+          ],
+          "1/6*sqrt(3)"
+        ],
+        [
+          [
+            7,
+            2,
+            2
+          ],
+          "-1/3*sqrt(3)"
+        ]
+      ]
+    },
+    "eps_SU2": {
+      "kind": "levi_civita",
+      "symbol": "ε",
+      "description": "Levi-Civita tensor contracting fundamentals, value 1 at (0, 1, ...)",
+      "indices": [
+        "SU2_2",
+        "SU2_2"
+      ],
+      "components": [
+        [
+          [
+            0,
+            1
+          ],
+          "1"
+        ],
+        [
+          [
+            1,
+            0
+          ],
+          "-1"
+        ]
+      ]
+    },
+    "eps_SU3": {
+      "kind": "levi_civita",
+      "symbol": "ε",
+      "description": "Levi-Civita tensor contracting fundamentals, value 1 at (0, 1, ...)",
+      "indices": [
+        "SU3_3",
+        "SU3_3",
+        "SU3_3"
+      ],
+      "components": [
+        [
+          [
+            0,
+            1,
+            2
+          ],
+          "1"
+        ],
+        [
+          [
+            0,
+            2,
+            1
+          ],
+          "-1"
+        ],
+        [
+          [
+            1,
+            0,
+            2
+          ],
+          "-1"
+        ],
+        [
+          [
+            1,
+            2,
+            0
+          ],
+          "1"
+        ],
+        [
+          [
+            2,
+            0,
+            1
+          ],
+          "1"
+        ],
+        [
+          [
+            2,
+            1,
+            0
+          ],
+          "-1"
+        ]
+      ]
+    },
+    "f_SU2": {
+      "kind": "structure_constants",
+      "symbol": "ε",
+      "description": "epsilon^IJK, [sigma^I/2, sigma^J/2] = i epsilon^IJK sigma^K/2",
+      "indices": [
+        "SU2_3",
+        "SU2_3",
+        "SU2_3"
+      ],
+      "components": [
+        [
+          [
+            0,
+            1,
+            2
+          ],
+          "1"
+        ],
+        [
+          [
+            0,
+            2,
+            1
+          ],
+          "-1"
+        ],
+        [
+          [
+            1,
+            0,
+            2
+          ],
+          "-1"
+        ],
+        [
+          [
+            1,
+            2,
+            0
+          ],
+          "1"
+        ],
+        [
+          [
+            2,
+            0,
+            1
+          ],
+          "1"
+        ],
+        [
+          [
+            2,
+            1,
+            0
+          ],
+          "-1"
+        ]
+      ]
+    },
+    "f_SU3": {
+      "kind": "structure_constants",
+      "symbol": "f",
+      "description": "[T^A, T^B] = i f^ABC T^C",
+      "indices": [
+        "SU3_8",
+        "SU3_8",
+        "SU3_8"
+      ],
+      "components": [
+        [
+          [
+            0,
+            1,
+            2
+          ],
+          "1"
+        ],
+        [
+          [
+            0,
+            2,
+            1
+          ],
+          "-1"
+        ],
+        [
+          [
+            0,
+            3,
+            6
+          ],
+          "1/2"
+        ],
+        [
+          [
+            0,
+            4,
+            5
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            0,
+            5,
+            4
+          ],
+          "1/2"
+        ],
+        [
+          [
+            0,
+            6,
+            3
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            1,
+            0,
+            2
+          ],
+          "-1"
+        ],
+        [
+          [
+            1,
+            2,
+            0
+          ],
+          "1"
+        ],
+        [
+          [
+            1,
+            3,
+            5
+          ],
+          "1/2"
+        ],
+        [
+          [
+            1,
+            4,
+            6
+          ],
+          "1/2"
+        ],
+        [
+          [
+            1,
+            5,
+            3
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            1,
+            6,
+            4
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            2,
+            0,
+            1
+          ],
+          "1"
+        ],
+        [
+          [
+            2,
+            1,
+            0
+          ],
+          "-1"
+        ],
+        [
+          [
+            2,
+            3,
+            4
+          ],
+          "1/2"
+        ],
+        [
+          [
+            2,
+            4,
+            3
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            2,
+            5,
+            6
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            2,
+            6,
+            5
+          ],
+          "1/2"
+        ],
+        [
+          [
+            3,
+            0,
+            6
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            3,
+            1,
+            5
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            3,
+            2,
+            4
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            3,
+            4,
+            2
+          ],
+          "1/2"
+        ],
+        [
+          [
+            3,
+            4,
+            7
+          ],
+          "1/2*sqrt(3)"
+        ],
+        [
+          [
+            3,
+            5,
+            1
+          ],
+          "1/2"
+        ],
+        [
+          [
+            3,
+            6,
+            0
+          ],
+          "1/2"
+        ],
+        [
+          [
+            3,
+            7,
+            4
+          ],
+          "-1/2*sqrt(3)"
+        ],
+        [
+          [
+            4,
+            0,
+            5
+          ],
+          "1/2"
+        ],
+        [
+          [
+            4,
+            1,
+            6
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            4,
+            2,
+            3
+          ],
+          "1/2"
+        ],
+        [
+          [
+            4,
+            3,
+            2
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            4,
+            3,
+            7
+          ],
+          "-1/2*sqrt(3)"
+        ],
+        [
+          [
+            4,
+            5,
+            0
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            4,
+            6,
+            1
+          ],
+          "1/2"
+        ],
+        [
+          [
+            4,
+            7,
+            3
+          ],
+          "1/2*sqrt(3)"
+        ],
+        [
+          [
+            5,
+            0,
+            4
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            5,
+            1,
+            3
+          ],
+          "1/2"
+        ],
+        [
+          [
+            5,
+            2,
+            6
+          ],
+          "1/2"
+        ],
+        [
+          [
+            5,
+            3,
+            1
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            5,
+            4,
+            0
+          ],
+          "1/2"
+        ],
+        [
+          [
+            5,
+            6,
+            2
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            5,
+            6,
+            7
+          ],
+          "1/2*sqrt(3)"
+        ],
+        [
+          [
+            5,
+            7,
+            6
+          ],
+          "-1/2*sqrt(3)"
+        ],
+        [
+          [
+            6,
+            0,
+            3
+          ],
+          "1/2"
+        ],
+        [
+          [
+            6,
+            1,
+            4
+          ],
+          "1/2"
+        ],
+        [
+          [
+            6,
+            2,
+            5
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            6,
+            3,
+            0
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            6,
+            4,
+            1
+          ],
+          "-1/2"
+        ],
+        [
+          [
+            6,
+            5,
+            2
+          ],
+          "1/2"
+        ],
+        [
+          [
+            6,
+            5,
+            7
+          ],
+          "-1/2*sqrt(3)"
+        ],
+        [
+          [
+            6,
+            7,
+            5
+          ],
+          "1/2*sqrt(3)"
+        ],
+        [
+          [
+            7,
+            3,
+            4
+          ],
+          "1/2*sqrt(3)"
+        ],
+        [
+          [
+            7,
+            4,
+            3
+          ],
+          "-1/2*sqrt(3)"
+        ],
+        [
+          [
+            7,
+            5,
+            6
+          ],
+          "1/2*sqrt(3)"
+        ],
+        [
+          [
+            7,
+            6,
+            5
+          ],
+          "-1/2*sqrt(3)"
+        ]
+      ]
+    },
+    "sigma_SU2": {
+      "kind": "generators",
+      "symbol": "σ",
+      "description": "Pauli matrices: (sigma^I)_ij",
+      "indices": [
+        "SU2_3",
+        "SU2_2*",
+        "SU2_2"
+      ],
+      "components": [
+        [
+          [
+            0,
+            0,
+            1
+          ],
+          "1"
+        ],
+        [
+          [
+            0,
+            1,
+            0
+          ],
+          "1"
+        ],
+        [
+          [
+            1,
+            0,
+            1
+          ],
+          "-1*I"
+        ],
+        [
+          [
+            1,
+            1,
+            0
+          ],
+          "1*I"
+        ],
+        [
+          [
+            2,
+            0,
+            0
+          ],
+          "1"
+        ],
+        [
+          [
+            2,
+            1,
+            1
+          ],
+          "-1"
+        ]
+      ]
+    }
+  },
+  "classes": [
+    {
+      "content": [
+        {
+          "field": "u",
+          "conjugate": false,
+          "multiplicity": 1
+        },
+        {
+          "field": "u",
+          "conjugate": true,
+          "multiplicity": 1
+        },
+        {
+          "field": "d",
+          "conjugate": false,
+          "multiplicity": 1
+        },
+        {
+          "field": "d",
+          "conjugate": true,
+          "multiplicity": 1
+        }
+      ],
+      "n_derivatives": 0,
+      "dimension": "6",
+      "operators": [
+        {
+          "id": "op:9ecffaa37ffd78e8",
+          "coefficient": {
+            "name": "uubarddbar_1",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "bar",
+                    "left": 1,
+                    "right": 0,
+                    "gamma": [
+                      "mu"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "bar",
+                    "left": 3,
+                    "right": 2,
+                    "gamma": [
+                      "mu"
+                    ],
+                    "projector": "R"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:ee8b58ded46c3d16",
+          "coefficient": {
+            "name": "uubarddbar_2",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "d"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "bar",
+                    "left": 1,
+                    "right": 0,
+                    "gamma": [
+                      "mu"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "bar",
+                    "left": 3,
+                    "right": 2,
+                    "gamma": [
+                      "mu"
+                    ],
+                    "projector": "R"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "b",
+                      "a"
+                    ]
+                  },
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "d",
+                      "c"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:ff0182b82376e307",
+          "coefficient": {
+            "name": "uubarddbar_3",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "bar",
+                    "left": 1,
+                    "right": 0,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "bar",
+                    "left": 3,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho"
+                    ],
+                    "projector": "R"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:4e8a1f7c715d2a66",
+          "coefficient": {
+            "name": "uubarddbar_4",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "d"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "bar",
+                    "left": 1,
+                    "right": 0,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "bar",
+                    "left": 3,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho"
+                    ],
+                    "projector": "R"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "b",
+                      "a"
+                    ]
+                  },
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "d",
+                      "c"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:b55e159e9fe205e4",
+          "coefficient": {
+            "name": "uubarddbar_5",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 2,
+                    "gamma": [],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "Cbar",
+                    "left": 1,
+                    "right": 3,
+                    "gamma": [],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:687402b6221d7eda",
+          "coefficient": {
+            "name": "uubarddbar_6",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "d"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 2,
+                    "gamma": [],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "Cbar",
+                    "left": 1,
+                    "right": 3,
+                    "gamma": [],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "b",
+                      "a"
+                    ]
+                  },
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "d",
+                      "c"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:36b826fef96e4f42",
+          "coefficient": {
+            "name": "uubarddbar_7",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "Cbar",
+                    "left": 1,
+                    "right": 3,
+                    "gamma": [
+                      "mu",
+                      "nu"
+                    ],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:5a8e253e497b416f",
+          "coefficient": {
+            "name": "uubarddbar_8",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "d"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "Cbar",
+                    "left": 1,
+                    "right": 3,
+                    "gamma": [
+                      "mu",
+                      "nu"
+                    ],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "b",
+                      "a"
+                    ]
+                  },
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "d",
+                      "c"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:accacd2ac2015192",
+          "coefficient": {
+            "name": "uubarddbar_9",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "Cbar",
+                    "left": 1,
+                    "right": 3,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:aa4eaeb16c30da2b",
+          "coefficient": {
+            "name": "uubarddbar_10",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "d"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "Cbar",
+                    "left": 1,
+                    "right": 3,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "b",
+                      "a"
+                    ]
+                  },
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "d",
+                      "c"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:9e366169a4621ec1",
+          "coefficient": {
+            "name": "uubarddbar_11",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "bar",
+                    "left": 1,
+                    "right": 2,
+                    "gamma": [
+                      "mu"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "bar",
+                    "left": 3,
+                    "right": 0,
+                    "gamma": [
+                      "mu"
+                    ],
+                    "projector": "R"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:bcb8588e2d4297e4",
+          "coefficient": {
+            "name": "uubarddbar_12",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "d"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "bar",
+                    "left": 1,
+                    "right": 2,
+                    "gamma": [
+                      "mu"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "bar",
+                    "left": 3,
+                    "right": 0,
+                    "gamma": [
+                      "mu"
+                    ],
+                    "projector": "R"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "b",
+                      "a"
+                    ]
+                  },
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "d",
+                      "c"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:dd1baa2fa7335bc8",
+          "coefficient": {
+            "name": "uubarddbar_13",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "bar",
+                    "left": 1,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "bar",
+                    "left": 3,
+                    "right": 0,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho"
+                    ],
+                    "projector": "R"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": []
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:63e50d84cf395c78",
+          "coefficient": {
+            "name": "uubarddbar_14",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 81,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {
+              "p": "r",
+              "r": "p",
+              "s": "t",
+              "t": "s"
+            }
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "u",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a"
+                    }
+                  },
+                  {
+                    "field": "u",
+                    "conjugate": true,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c"
+                    }
+                  },
+                  {
+                    "field": "d",
+                    "conjugate": true,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU3": "d"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "bar",
+                    "left": 1,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho"
+                    ],
+                    "projector": "R"
+                  },
+                  {
+                    "kind": "bar",
+                    "left": 3,
+                    "right": 0,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho"
+                    ],
+                    "projector": "R"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "b",
+                      "a"
+                    ]
+                  },
+                  {
+                    "tensor": "T_SU3",
+                    "indices": [
+                      "A",
+                      "d",
+                      "c"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "content": [
+        {
+          "field": "Q",
+          "conjugate": false,
+          "multiplicity": 3
+        },
+        {
+          "field": "l",
+          "conjugate": false,
+          "multiplicity": 1
+        }
+      ],
+      "n_derivatives": 0,
+      "dimension": "6",
+      "operators": [
+        {
+          "id": "op:39054b3b2b2c3df2",
+          "coefficient": {
+            "name": "Q3l_1",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [
+                [
+                  "p",
+                  "r",
+                  "s"
+                ]
+              ],
+              "shapes": [
+                [
+                  [
+                    3
+                  ]
+                ],
+                [
+                  [
+                    2,
+                    1
+                  ]
+                ]
+              ],
+              "complete": false
+            },
+            "n_components": 54,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "pair",
+            "keep": true
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a",
+                      "SU2": "i"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b",
+                      "SU2": "j"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c",
+                      "SU2": "k"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU2": "l"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 1,
+                    "gamma": [],
+                    "projector": "L"
+                  },
+                  {
+                    "kind": "C",
+                    "left": 2,
+                    "right": 3,
+                    "gamma": [],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "eps_SU3",
+                    "indices": [
+                      "a",
+                      "b",
+                      "c"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "i",
+                      "j"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "k",
+                      "l"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:869dc654aece8db4",
+          "coefficient": {
+            "name": "Q3l_2",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [
+                [
+                  "p",
+                  "r",
+                  "s"
+                ]
+              ],
+              "shapes": [
+                [
+                  [
+                    1,
+                    1,
+                    1
+                  ]
+                ]
+              ],
+              "complete": false
+            },
+            "n_components": 3,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "pair",
+            "keep": true
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a",
+                      "SU2": "i"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b",
+                      "SU2": "j"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c",
+                      "SU2": "k"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU2": "l"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 1,
+                    "gamma": [],
+                    "projector": "L"
+                  },
+                  {
+                    "kind": "C",
+                    "left": 2,
+                    "right": 3,
+                    "gamma": [],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "eps_SU3",
+                    "indices": [
+                      "a",
+                      "b",
+                      "c"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "i",
+                      "k"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "j",
+                      "l"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:3eb6cd8633a83649",
+          "coefficient": {
+            "name": "Q3l_3",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [
+                [
+                  "p",
+                  "r",
+                  "s"
+                ]
+              ],
+              "shapes": [
+                [
+                  [
+                    3
+                  ]
+                ],
+                [
+                  [
+                    2,
+                    1
+                  ]
+                ]
+              ],
+              "complete": false
+            },
+            "n_components": 54,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "pair",
+            "keep": true
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a",
+                      "SU2": "i"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b",
+                      "SU2": "j"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c",
+                      "SU2": "k"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU2": "l"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 1,
+                    "gamma": [
+                      "mu",
+                      "nu"
+                    ],
+                    "projector": "L"
+                  },
+                  {
+                    "kind": "C",
+                    "left": 2,
+                    "right": 3,
+                    "gamma": [
+                      "mu",
+                      "nu"
+                    ],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "eps_SU3",
+                    "indices": [
+                      "a",
+                      "b",
+                      "c"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "i",
+                      "k"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "j",
+                      "l"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:317ce2ff2b2602bd",
+          "coefficient": {
+            "name": "Q3l_4",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [
+                [
+                  "p",
+                  "r",
+                  "s"
+                ]
+              ],
+              "shapes": [
+                [
+                  [
+                    3
+                  ]
+                ],
+                [
+                  [
+                    2,
+                    1
+                  ]
+                ]
+              ],
+              "complete": false
+            },
+            "n_components": 54,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "pair",
+            "keep": true
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a",
+                      "SU2": "i"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b",
+                      "SU2": "j"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c",
+                      "SU2": "k"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU2": "l"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 1,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "L"
+                  },
+                  {
+                    "kind": "C",
+                    "left": 2,
+                    "right": 3,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "eps_SU3",
+                    "indices": [
+                      "a",
+                      "b",
+                      "c"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "i",
+                      "j"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "k",
+                      "l"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:4610bcc7c122c181",
+          "coefficient": {
+            "name": "Q3l_5",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [
+                [
+                  "p",
+                  "r",
+                  "s"
+                ]
+              ],
+              "shapes": [
+                [
+                  [
+                    1,
+                    1,
+                    1
+                  ]
+                ]
+              ],
+              "complete": false
+            },
+            "n_components": 3,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "pair",
+            "keep": true
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a",
+                      "SU2": "i"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b",
+                      "SU2": "j"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c",
+                      "SU2": "k"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU2": "l"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 1,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "L"
+                  },
+                  {
+                    "kind": "C",
+                    "left": 2,
+                    "right": 3,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "eps_SU3",
+                    "indices": [
+                      "a",
+                      "b",
+                      "c"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "i",
+                      "k"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "j",
+                      "l"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:875057160b06cfc1",
+          "coefficient": {
+            "name": "Q3l_6",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [
+                [
+                  "p",
+                  "r",
+                  "s"
+                ]
+              ],
+              "shapes": [
+                [
+                  [
+                    2,
+                    1
+                  ]
+                ]
+              ],
+              "complete": false
+            },
+            "n_components": 24,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "pair",
+            "keep": true
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a",
+                      "SU2": "i"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b",
+                      "SU2": "j"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c",
+                      "SU2": "k"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU2": "l"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 2,
+                    "gamma": [],
+                    "projector": "L"
+                  },
+                  {
+                    "kind": "C",
+                    "left": 1,
+                    "right": 3,
+                    "gamma": [],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "eps_SU3",
+                    "indices": [
+                      "a",
+                      "b",
+                      "c"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "i",
+                      "j"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "k",
+                      "l"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:434c78047b649bb5",
+          "coefficient": {
+            "name": "Q3l_7",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [
+                [
+                  "p",
+                  "r",
+                  "s"
+                ]
+              ],
+              "shapes": [
+                [
+                  [
+                    2,
+                    1
+                  ]
+                ],
+                [
+                  [
+                    1,
+                    1,
+                    1
+                  ]
+                ]
+              ],
+              "complete": true
+            },
+            "n_components": 27,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "pair",
+            "keep": true
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a",
+                      "SU2": "i"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b",
+                      "SU2": "j"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c",
+                      "SU2": "k"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU2": "l"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu"
+                    ],
+                    "projector": "L"
+                  },
+                  {
+                    "kind": "C",
+                    "left": 1,
+                    "right": 3,
+                    "gamma": [
+                      "mu",
+                      "nu"
+                    ],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "eps_SU3",
+                    "indices": [
+                      "a",
+                      "b",
+                      "c"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "i",
+                      "k"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "j",
+                      "l"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:e7a0ebf92a9f6ef3",
+          "coefficient": {
+            "name": "Q3l_8",
+            "indices": [
+              "p",
+              "r",
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [
+                [
+                  "p",
+                  "r",
+                  "s"
+                ]
+              ],
+              "shapes": [
+                [
+                  [
+                    2,
+                    1
+                  ]
+                ]
+              ],
+              "complete": false
+            },
+            "n_components": 24,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "pair",
+            "keep": true
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "p",
+                    "gauge": {
+                      "SU3": "a",
+                      "SU2": "i"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "r",
+                    "gauge": {
+                      "SU3": "b",
+                      "SU2": "j"
+                    }
+                  },
+                  {
+                    "field": "Q",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU3": "c",
+                      "SU2": "k"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU2": "l"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 0,
+                    "right": 2,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "L"
+                  },
+                  {
+                    "kind": "C",
+                    "left": 1,
+                    "right": 3,
+                    "gamma": [
+                      "mu",
+                      "nu",
+                      "rho",
+                      "sigma"
+                    ],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "eps_SU3",
+                    "indices": [
+                      "a",
+                      "b",
+                      "c"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "i",
+                      "j"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "k",
+                      "l"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "content": [
+        {
+          "field": "W",
+          "conjugate": false,
+          "multiplicity": 3
+        }
+      ],
+      "n_derivatives": 0,
+      "dimension": "6",
+      "operators": [
+        {
+          "id": "op:426f4df0d628c603",
+          "coefficient": {
+            "name": "W3_1",
+            "indices": [],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 1,
+            "reality": "real"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {}
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "W",
+                    "conjugate": false,
+                    "gauge": {
+                      "SU2": "I"
+                    },
+                    "indices": [
+                      "mu",
+                      "nu"
+                    ]
+                  },
+                  {
+                    "field": "W",
+                    "conjugate": false,
+                    "gauge": {
+                      "SU2": "J"
+                    },
+                    "indices": [
+                      "mu",
+                      "rho"
+                    ]
+                  },
+                  {
+                    "field": "W",
+                    "conjugate": false,
+                    "gauge": {
+                      "SU2": "K"
+                    },
+                    "indices": [
+                      "nu",
+                      "rho"
+                    ]
+                  }
+                ],
+                "bilinears": [],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "f_SU2",
+                    "indices": [
+                      "I",
+                      "J",
+                      "K"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op:1978792fcfded00e",
+          "coefficient": {
+            "name": "W3_2",
+            "indices": [],
+            "symmetry": {
+              "groups": [],
+              "shapes": [
+                []
+              ],
+              "complete": true
+            },
+            "n_components": 1,
+            "reality": "real"
+          },
+          "hermiticity": {
+            "kind": "self",
+            "sign": 1,
+            "flavor_map": {}
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "W",
+                    "conjugate": false,
+                    "gauge": {
+                      "SU2": "I"
+                    },
+                    "indices": [
+                      "mu",
+                      "nu"
+                    ]
+                  },
+                  {
+                    "field": "W",
+                    "conjugate": false,
+                    "gauge": {
+                      "SU2": "J"
+                    },
+                    "indices": [
+                      "mu",
+                      "rho"
+                    ]
+                  },
+                  {
+                    "field": "W",
+                    "conjugate": false,
+                    "gauge": {
+                      "SU2": "K"
+                    },
+                    "indices": [
+                      "sigma",
+                      "alpha"
+                    ]
+                  }
+                ],
+                "bilinears": [],
+                "epsilons": [
+                  [
+                    "nu",
+                    "rho",
+                    "sigma",
+                    "alpha"
+                  ]
+                ],
+                "gauge": [
+                  {
+                    "tensor": "f_SU2",
+                    "indices": [
+                      "I",
+                      "J",
+                      "K"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "content": [
+        {
+          "field": "phi",
+          "conjugate": false,
+          "multiplicity": 2
+        },
+        {
+          "field": "l",
+          "conjugate": false,
+          "multiplicity": 2
+        }
+      ],
+      "n_derivatives": 0,
+      "dimension": "5",
+      "operators": [
+        {
+          "id": "op:a14df2f281d9dbfa",
+          "coefficient": {
+            "name": "phi2l2_1",
+            "indices": [
+              "s",
+              "t"
+            ],
+            "symmetry": {
+              "groups": [
+                [
+                  "s",
+                  "t"
+                ]
+              ],
+              "shapes": [
+                [
+                  [
+                    2
+                  ]
+                ]
+              ],
+              "complete": true
+            },
+            "n_components": 6,
+            "reality": "complex"
+          },
+          "hermiticity": {
+            "kind": "pair",
+            "keep": true
+          },
+          "terms": [
+            {
+              "factor": "1",
+              "monomial": {
+                "slots": [
+                  {
+                    "field": "phi",
+                    "conjugate": false,
+                    "gauge": {
+                      "SU2": "i"
+                    }
+                  },
+                  {
+                    "field": "phi",
+                    "conjugate": false,
+                    "gauge": {
+                      "SU2": "j"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "s",
+                    "gauge": {
+                      "SU2": "k"
+                    }
+                  },
+                  {
+                    "field": "l",
+                    "conjugate": false,
+                    "flavor": "t",
+                    "gauge": {
+                      "SU2": "l"
+                    }
+                  }
+                ],
+                "bilinears": [
+                  {
+                    "kind": "C",
+                    "left": 2,
+                    "right": 3,
+                    "gamma": [],
+                    "projector": "L"
+                  }
+                ],
+                "epsilons": [],
+                "gauge": [
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "i",
+                      "k"
+                    ]
+                  },
+                  {
+                    "tensor": "eps_SU2",
+                    "indices": [
+                      "j",
+                      "l"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

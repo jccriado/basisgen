@@ -1,0 +1,1145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jccriado/basisgen/schema/operators-0.2.json",
+  "title": "BasisGen operator basis (0.2)",
+  "description": "Explicit EFT operators as tensor expressions. See docs/operator_format/README.md (BasisGen repository) for the meaning of every field.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "conventions",
+    "model",
+    "tensors",
+    "classes"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "basisgen.operators"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^0\\.2\\.[0-9]+$"
+    },
+    "generator": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        }
+      }
+    },
+    "conventions": {
+      "$ref": "#/$defs/conventions"
+    },
+    "model": {
+      "$ref": "#/$defs/model"
+    },
+    "options": {
+      "$ref": "#/$defs/options"
+    },
+    "tensors": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/tensor"
+      }
+    },
+    "classes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/class"
+      }
+    },
+    "theory": {
+      "$ref": "#/$defs/theory"
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+    },
+    "label": {
+      "description": "An index label, local to one monomial (Lorentz, gauge) or one operator (flavor).",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9]*$"
+    },
+    "exact": {
+      "description": "Exact number: sums of terms q, q*sqrt(n), q*I, q*sqrt(n)*I with q a non-negative rational and n a positive integer, e.g. '-1/2', '1/6*sqrt(3)', '1/2*I', '1 - 1/2*sqrt(2)*I'.",
+      "type": "string",
+      "pattern": "^-?[0-9]+(/[0-9]+)?(\\*sqrt\\([0-9]+\\))?(\\*I)?( [+-] [0-9]+(/[0-9]+)?(\\*sqrt\\([0-9]+\\))?(\\*I)?)*$"
+    },
+    "rational": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(/[0-9]+)?$"
+    },
+    "index_type": {
+      "description": "Representation id of a gauge index; a trailing '*' marks the dual (conjugate) basis.",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*\\*?$"
+    },
+    "conventions": {
+      "type": "object",
+      "required": [
+        "gamma",
+        "derivatives",
+        "gamma5",
+        "charge_conjugation",
+        "levi_civita"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "gamma": {
+          "description": "Meaning of a bilinear's gamma index list.",
+          "enum": [
+            "antisymmetrized"
+          ]
+        },
+        "derivatives": {
+          "description": "Meaning of a slot's derivative index list.",
+          "enum": [
+            "symmetrized"
+          ]
+        },
+        "gamma5": {
+          "enum": [
+            "NDR",
+            "BMHV"
+          ]
+        },
+        "charge_conjugation": {
+          "description": "C gamma^mu C^-1 = eta gamma^mu^T, C^T = epsilon C.",
+          "type": "object",
+          "required": [
+            "eta",
+            "epsilon"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "eta": {
+              "enum": [
+                1,
+                -1
+              ]
+            },
+            "epsilon": {
+              "enum": [
+                1,
+                -1
+              ]
+            }
+          }
+        },
+        "levi_civita": {
+          "description": "Sign convention of the Levi-Civita tensor. 'symbolic': none is needed, because no 4D identity was used; a consumer that evaluates in 4D must choose one.",
+          "enum": [
+            "symbolic",
+            "eps^0123=+1",
+            "eps_0123=+1"
+          ]
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": [
+        "gauge",
+        "representations",
+        "fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "gauge": {
+          "type": "object",
+          "required": [
+            "factors",
+            "abelian"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "factors": {
+              "description": "Simple factors, in BasisGen order.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "algebra"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/identifier"
+                  },
+                  "algebra": {
+                    "type": "string",
+                    "pattern": "^[A-G][0-9]+$"
+                  }
+                }
+              }
+            },
+            "abelian": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/identifier"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "representations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/representation"
+          }
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "global_indices": {
+          "description": "Index types of global (not gauged) symmetries, such as the right index of a spurion Omega (Omega -> U Omega V^dagger, V global). Each is contracted between two slots.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "dimension"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "dimension": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "representation": {
+      "description": "An irrep of one simple factor, or the product of pseudoreal irreps of several with one joint index (it has `factors`).",
+      "if": {
+        "required": [
+          "factors"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/product_representation"
+      },
+      "else": {
+        "$ref": "#/$defs/simple_representation"
+      }
+    },
+    "simple_representation": {
+      "description": "One irrep of one simple factor, in the single basis used by every index of this type in the document.",
+      "type": "object",
+      "required": [
+        "id",
+        "factor",
+        "dynkin",
+        "dimension",
+        "basis"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "factor": {
+          "$ref": "#/$defs/identifier"
+        },
+        "dynkin": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "dimension": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "basis": {
+          "description": "'generators': the basis in which `generators` holds the matrices. 'adjoint': index A labels the generator T^A of the generator basis of the factor; then (T^A)_BC = -i f^ABC. 'weights': BasisGen's orthonormal weight basis (or, with provenance 'real', the real basis made from it), for factors without a Gell-Mann realisation; no generators are given.",
+          "enum": [
+            "generators",
+            "adjoint",
+            "weights"
+          ]
+        },
+        "generators": {
+          "description": "T^A = scale * tensor, with the tensor indices (adjoint, dual of this rep, this rep).",
+          "type": "object",
+          "required": [
+            "tensor",
+            "scale"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tensor": {
+              "$ref": "#/$defs/identifier"
+            },
+            "scale": {
+              "$ref": "#/$defs/exact"
+            }
+          }
+        },
+        "structure_constants": {
+          "$ref": "#/$defs/identifier"
+        },
+        "provenance": {
+          "description": "How the basis was built: 'gell-mann' (generalized Gell-Mann matrices), 'weight' (orthonormal weight basis of Irrep.matrices) or 'real' (real basis made from the weight basis, for real irreps: the components of real fields are real, and the generators imaginary and antisymmetric).",
+          "enum": [
+            "gell-mann",
+            "weight",
+            "real"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "basis": {
+                "const": "generators"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "generators"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "basis": {
+                "const": "adjoint"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "structure_constants"
+            ]
+          }
+        }
+      ]
+    },
+    "product_representation": {
+      "description": "The product of pseudoreal irreps of several simple factors, with one (joint) index in a real basis: the index of a real field in it, e.g. the (2, 2) of SU(2) x SU(2), whose components are real. The generators of every factor act on the index, and are imaginary and antisymmetric.",
+      "type": "object",
+      "required": [
+        "id",
+        "factors",
+        "product",
+        "dimension",
+        "basis",
+        "provenance",
+        "intertwiner"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "factors": {
+          "description": "The simple factors, in the order of `product`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 2,
+          "uniqueItems": true
+        },
+        "product": {
+          "description": "The representation of each factor (ids of entries of one factor).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 2
+        },
+        "dimension": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "basis": {
+          "description": "'generators': `generators` holds the matrices of every factor. 'weights': some factor has no Gell-Mann realisation; no generators are given.",
+          "enum": [
+            "generators",
+            "weights"
+          ]
+        },
+        "generators": {
+          "description": "{factor id: generators}: T^A = scale * tensor for each factor, with the tensor indices (adjoint of the factor, dual of this rep, this rep).",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "description": "T^A = scale * tensor, with the tensor indices (adjoint, dual of this rep, this rep).",
+            "type": "object",
+            "required": [
+              "tensor",
+              "scale"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "tensor": {
+                "$ref": "#/$defs/identifier"
+              },
+              "scale": {
+                "$ref": "#/$defs/exact"
+              }
+            }
+          }
+        },
+        "intertwiner": {
+          "description": "The tensor V with X_ia = sum_m V_iam X_m: the components on the factors' indices (in the bases of `product`, where (X_ia)^* = J_ij J_ab X_jb with the factors' invariant forms J) from those on the joint index m. Its indices are (dual of each rep of `product`, this rep).",
+          "$ref": "#/$defs/identifier"
+        },
+        "provenance": {
+          "const": "real"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "basis": {
+                "const": "generators"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "generators"
+            ]
+          }
+        }
+      ]
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "name",
+        "lorentz",
+        "statistics",
+        "dimension",
+        "flavors",
+        "gauge",
+        "charges"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "lorentz": {
+          "enum": [
+            "scalar",
+            "spinor_L",
+            "spinor_R",
+            "spinor_Dirac",
+            "vector",
+            "field_strength",
+            "gauge_field"
+          ]
+        },
+        "statistics": {
+          "enum": [
+            "boson",
+            "fermion"
+          ]
+        },
+        "dimension": {
+          "$ref": "#/$defs/rational"
+        },
+        "flavors": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "self_conjugate": {
+          "type": "boolean",
+          "default": false
+        },
+        "gauge": {
+          "description": "Index types of the field, at most one per simple factor (a product representation counts for all its factors); singlets are omitted. A trailing '*' means the dual of a representation (e.g. an antitriplet).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/index_type"
+          }
+        },
+        "charges": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/rational"
+          }
+        },
+        "display": {
+          "description": "Name for printing, when it is not an identifier.",
+          "type": "string"
+        },
+        "gauge_factor": {
+          "description": "For a formal gauge field A_mu (BMHV counterterms): the id of its simple factor or U(1). Absent for a combination of U(1)s (see options.counterterms).",
+          "$ref": "#/$defs/identifier"
+        },
+        "spurion": {
+          "description": "For a spurion gauge field (BMHV spurion counterterms): the id of the field whose spurion Omega it comes from, A = (i/g) (D g) g^-1 with Omega = R(g).",
+          "$ref": "#/$defs/identifier"
+        },
+        "abelian_charges": {
+          "description": "For an abelian spurion gauge field: the U(1) charges of its spurion field. At Omega = 1 it is sum_j g_j q_j B_j (divided by g_j q_j when a single charge is non-zero).",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/rational"
+          }
+        },
+        "global": {
+          "description": "Global index types of the field (ids of model.global_indices), after its gauge indices.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        }
+      }
+    },
+    "options": {
+      "description": "Generation options, enough to regenerate the document.",
+      "type": "object",
+      "properties": {
+        "max_dimension": {
+          "$ref": "#/$defs/rational"
+        },
+        "epsilon_policy": {
+          "enum": [
+            "bosonic_only",
+            "matchmaker",
+            "everywhere",
+            "never"
+          ]
+        },
+        "max_epsilons": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_gamma_rank": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reduce_statistics": {
+          "type": "boolean"
+        },
+        "ibp": {
+          "type": "boolean"
+        },
+        "hermiticity": {
+          "type": "boolean"
+        },
+        "counterterms": {
+          "description": "For a basis of BMHV counterterms: its kind (bmhv_counterterms at Omega = 1, bmhv_spurion_counterterms at generic Omega), the spurion-carrying fields and the formal gauge fields (name, factor and, for a combination of U(1)s, its coefficients; for spurion gauge fields, the spurion field and the abelian charges).",
+          "type": "object"
+        }
+      }
+    },
+    "tensor": {
+      "description": "A numerical invariant tensor. Indices are 0-based; each index type is that of the field index it contracts with.",
+      "type": "object",
+      "required": [
+        "kind",
+        "indices",
+        "components"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "indices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/index_type"
+          }
+        },
+        "components": {
+          "description": "Sparse list of [index tuple, value]; missing entries vanish.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              {
+                "$ref": "#/$defs/exact"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "kind": {
+          "description": "generators: (T^A)_ij chains (consecutive entries linked by an index form products and traces). structure_constants: f^ABC. symmetric_constants: d^ABC. levi_civita: epsilon. components: any other invariant tensor.",
+          "enum": [
+            "generators",
+            "structure_constants",
+            "symmetric_constants",
+            "levi_civita",
+            "components"
+          ]
+        },
+        "symbol": {
+          "description": "Symbol used by printers.",
+          "type": "string"
+        }
+      }
+    },
+    "class": {
+      "description": "Operators of one field content with a fixed number of derivatives.",
+      "type": "object",
+      "required": [
+        "content",
+        "n_derivatives",
+        "dimension",
+        "operators"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "conjugate",
+              "multiplicity"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "$ref": "#/$defs/identifier"
+              },
+              "conjugate": {
+                "type": "boolean"
+              },
+              "multiplicity": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "n_derivatives": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dimension": {
+          "$ref": "#/$defs/rational"
+        },
+        "operators": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/operator"
+          }
+        }
+      }
+    },
+    "operator": {
+      "type": "object",
+      "required": [
+        "id",
+        "coefficient",
+        "terms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Content hash of the canonical terms; stable for a given format major version and conventions.",
+          "type": "string",
+          "pattern": "^op:[0-9a-f]{16}$"
+        },
+        "coefficient": {
+          "$ref": "#/$defs/coefficient"
+        },
+        "hermiticity": {
+          "description": "null: not analysed. 'self': the operator's h.c., with flavor labels renamed by flavor_map, is the operator times sign (always 1 in BasisGen output: anti-hermitian combinations are multiplied by I); the coefficient obeys C* = C o flavor_map^-1. 'pair': the h.c. is not an operator of the document (it lies in the conjugate class, or, in a self-conjugate class, it is independent of the operators listed); a hermitian Lagrangian keeps the operators with keep = true, plus h.c. In a self-conjugate class, conjugate gives the terms of the h.c.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "flavor_map",
+                "sign"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "self"
+                },
+                "flavor_map": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/label"
+                  }
+                },
+                "sign": {
+                  "enum": [
+                    1,
+                    -1
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "keep"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "pair"
+                },
+                "keep": {
+                  "type": "boolean"
+                },
+                "partner": {
+                  "type": "string",
+                  "pattern": "^op:[0-9a-f]{16}$"
+                },
+                "flavor_map": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/$defs/label"
+                  }
+                },
+                "conjugate": {
+                  "description": "In a self-conjugate class: the terms of X, the operator's h.c. written out (not reduced), with each flavor label at the position of its field's conjugate. O^dagger is X with its flavor labels renamed by flavor_map.",
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "$ref": "#/$defs/term"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "terms": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/term"
+          }
+        },
+        "annotations": {
+          "description": "Optional derived data, e.g. {'4d_redundant': true}.",
+          "type": "object"
+        },
+        "couplings": {
+          "description": "The operator (its terms) times the product of the gauge couplings of these factors or U(1)s to these integer powers (e.g. the 1/g of a spurion gauge field written in terms of Omega).",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "term": {
+      "type": "object",
+      "required": [
+        "factor",
+        "monomial"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "factor": {
+          "$ref": "#/$defs/exact"
+        },
+        "monomial": {
+          "$ref": "#/$defs/monomial"
+        }
+      }
+    },
+    "coefficient": {
+      "type": "object",
+      "required": [
+        "name",
+        "indices",
+        "symmetry",
+        "n_components",
+        "reality"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Suggested name, unique in the document; consumers may rename.",
+          "$ref": "#/$defs/identifier"
+        },
+        "indices": {
+          "description": "Flavor labels of the slots of fields with more than one flavor, in slot order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        },
+        "symmetry": {
+          "description": "The flavor symmetry of the coefficient of one Lorentz x gauge invariant: C = P_S C, P_S = sum over the kept shape tuples of the products of the groups' Young projectors e/hooks (row-reading tableau over the group's labels, e = sum_rows sum_columns sign(q) p q, permutations acting by places: (g.C)_{j1...jk} = C_{j_g(1)...j_g(k)}).",
+          "type": "object",
+          "required": [
+            "groups",
+            "shapes",
+            "complete"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "groups": {
+              "description": "The flavor labels of each group of identical slots with more than one flavor.",
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/label"
+                },
+                "minItems": 2
+              }
+            },
+            "shapes": {
+              "description": "The kept shape tuples: one Young shape per group, in the order of `groups`.",
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "minItems": 1
+                }
+              }
+            },
+            "complete": {
+              "description": "true: a general flavor tensor X gives the same operator as P_S X (modulo total derivatives), so the coefficient may be written unprojected. false: it must be projected onto the kept shapes.",
+              "type": "boolean"
+            }
+          }
+        },
+        "n_components": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "reality": {
+          "description": "null: not analysed. 'real'/'complex': the coefficient components, after the hermiticity relation is imposed.",
+          "enum": [
+            null,
+            "real",
+            "complex"
+          ]
+        }
+      }
+    },
+    "monomial": {
+      "description": "Product of the bilinears, in order, times the bosonic factors. Every Lorentz label appears exactly twice; every gauge label exactly twice.",
+      "type": "object",
+      "required": [
+        "slots",
+        "bilinears",
+        "epsilons",
+        "gauge"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/slot"
+          }
+        },
+        "bilinears": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bilinear"
+          }
+        },
+        "epsilons": {
+          "description": "Levi-Civita tensors, each with 4 Lorentz labels.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/label"
+            },
+            "minItems": 4,
+            "maxItems": 4
+          }
+        },
+        "gauge": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "tensor",
+              "indices"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "tensor": {
+                "$ref": "#/$defs/identifier"
+              },
+              "indices": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/label"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "slot": {
+      "description": "One field occurrence. Its position is its index in `slots`.",
+      "type": "object",
+      "required": [
+        "field",
+        "conjugate"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/identifier"
+        },
+        "conjugate": {
+          "type": "boolean"
+        },
+        "flavor": {
+          "$ref": "#/$defs/label"
+        },
+        "gauge": {
+          "description": "{factor id: label}, or {product representation id: label} for a joint index; the index type is the field's representation, dual if conjugate.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/label"
+          }
+        },
+        "indices": {
+          "description": "The index of a vector field, or the two antisymmetric indices of a field strength. For a gauge field, its index and its covariant derivatives are totally symmetric together: D_(mu_1 ... D_mu_n A_nu), with D the covariant derivative in the adjoint.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          },
+          "minItems": 1,
+          "maxItems": 2
+        },
+        "derivatives": {
+          "description": "Indices of the (symmetrized) covariant derivatives acting on the field (on a gauge field, symmetrized together with its index).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        },
+        "global": {
+          "description": "{global index type: label}; each label appears on exactly two slots.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/label"
+          }
+        }
+      }
+    },
+    "bilinear": {
+      "description": "bar: psibar_l [P_Y] Gamma P_X psi_r. C: psi_l^T C [P_Y] Gamma P_X psi_r. Cbar: psibar_l P_X Gamma [P_Y] C psibar_r^T. Gamma is the antisymmetrized product of gamma matrices over `gamma`. P_X is `projector`; P_Y is `other_projector`, present only in BMHV for a Dirac field at that end (gamma5 does not go through Gamma there).",
+      "type": "object",
+      "required": [
+        "kind",
+        "left",
+        "right",
+        "gamma",
+        "projector"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "bar",
+            "C",
+            "Cbar"
+          ]
+        },
+        "left": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "right": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gamma": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        },
+        "projector": {
+          "enum": [
+            "L",
+            "R"
+          ]
+        },
+        "other_projector": {
+          "enum": [
+            "L",
+            "R"
+          ]
+        }
+      }
+    },
+    "theory": {
+      "description": "Experimental: a Lagrangian on the operators of this document (see basisgen.theory). Terms reference operator ids; coefficients are SymPy expressions in the parameters.",
+      "type": "object",
+      "required": [
+        "masses",
+        "parameters",
+        "terms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "masses": {
+          "description": "Mass parameter of each massive field (the others are massless).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9]*$"
+          }
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "real",
+              "indices"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9]*$"
+              },
+              "real": {
+                "type": "boolean"
+              },
+              "indices": {
+                "description": "Number of flavor indices.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "wilson_coefficient": {
+                "description": "A Wilson coefficient: every operator coefficient of an EFT, and the couplings of a UV model's operators above dimension four.",
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "operator",
+              "coefficient"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "operator": {
+                "type": "string"
+              },
+              "coefficient": {
+                "description": "SymPy expression in the parameters, e.g. '-Msigma**2', '-1/4', 'lam1'.",
+                "type": "string"
+              },
+              "flavor": {
+                "description": "'diagonal': the coefficient times the Kronecker delta of the operator's two flavor indices (kinetic and mass terms of fields with flavors).",
+                "enum": [
+                  "diagonal"
+                ]
+              },
+              "factor": {
+                "description": "The operator enters as factor * coefficient * O (default 1): the canonical normalization of a kinetic or mass operator whose coefficient stays free (free_theory(..., canonical=True)).",
+                "$ref": "#/$defs/exact"
+              }
+            }
+          }
+        },
+        "majorana": {
+          "description": "The chiral fields that are Majorana fermions.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "base_fields": {
+          "description": "The fields of a base model the theory is written on, whose own operators the base writes.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
