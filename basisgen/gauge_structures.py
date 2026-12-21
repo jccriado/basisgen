@@ -11,6 +11,8 @@ orthonormal weight bases of `coefficients`, where a conjugate slot carries
 the irrep of the unconjugated field in the dual basis.
 """
 
+from __future__ import annotations
+
 import dataclasses
 import functools
 import itertools
@@ -27,7 +29,7 @@ from basisgen.coefficients import (
 from basisgen.invariant_tensors import (
     NamedTensor,
     Primitive,
-    candidates,
+    iter_candidates,
     factor_irreps,
     index_type,
     special_unitary_rank,
@@ -184,14 +186,14 @@ def _named_tensors(n, kinds, count):
     """
     kinds = dict(enumerate(kinds))
     keys = zero_weight_keys(n, kinds)
-    found = candidates(n, kinds)
+    found = _Candidates(iter_candidates(n, kinds))
     computed = {}
     size = count + 16
     while True:
         sample = keys if len(keys) <= size else random.Random(0).sample(keys, size)
         rank = _RationalRank()
         kept = []
-        for index, candidate in enumerate(found):
+        for index, candidate in found.enumerate():
             if index not in computed:
                 computed[index] = candidate.unit_components(kinds)
             components = computed[index][1]
@@ -206,6 +208,28 @@ def _named_tensors(n, kinds, count):
         if len(sample) == len(keys):
             return None
         size *= 2
+
+
+class _Candidates:
+    """The candidates of an iterator, made as they are needed and kept."""
+
+    def __init__(self, iterable):
+        self.iterator = iter(iterable)
+        self.made = []
+
+    def enumerate(self):
+        index = 0
+        while True:
+            if index == len(self.made):
+                candidate = next(self.iterator, None)
+                if candidate is None:
+                    return
+                self.made.append(candidate)
+            yield index, self.made[index]
+            index += 1
+
+    def __getitem__(self, index):
+        return self.made[index]
 
 
 def _named_factor_tensors(factor, n, kinds, count):

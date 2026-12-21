@@ -20,6 +20,7 @@ so evanescent structures are kept.
 
 import dataclasses
 import enum
+import functools
 import itertools
 
 from basisgen.clifford import (
@@ -41,23 +42,25 @@ from basisgen.index_contractions import (
 
 
 class EpsilonPolicy(enum.Enum):
-    """Where Levi-Civita tensors may appear.
+    r"""Where Levi-Civita tensors may appear (the option `epsilon_policy`
+    of the bases, which also takes the names in lower case:
+    `"bosonic_only"`, `"everywhere"`, `"matchmaker"`, `"never"`).
 
     - BOSONIC_ONLY: only in operators without fermions.
     - EVERYWHERE: in any operator.
-    - MATCHMAKER: in any operator, but a Levi-Civita tensor may share at
-      most two indices with each bilinear. Sharing three or four indices
-      with a Gamma^(k) amounts, in 4D, to a gamma5 insertion, which the
+    - MATCHMAKER: in any operator, but a Levi-Civita tensor may share at most
+      two indices with each bilinear. Sharing three or four indices with a
+      $\Gamma^{(k)}$ amounts, in 4D, to a $\gamma_5$ insertion, which the
       chiral projectors already provide. The structures include those of
-      MatchmakerEFT's SMEFT Green's basis (e.g. E_uH,
-      sigma^munu ... eps_munurhosigma), and more Levi-Civita structures,
-      which are independent in d dimensions and so belong in the Green's
-      basis (111 in the d = 6 SMEFT with 3 flavors, B-conserving): any
-      epsilon in a four-fermion operator; in psi psibar X D, the epsilon
-      sharing exactly one index with X while the derivative acts on a
-      fermion; epsilon X1 X2 X2 with two different gauge groups (B G G,
-      B W W). A consumer that wants MatchmakerEFT's set exactly filters
-      them out.
+      MatchmakerEFT's SMEFT Green's basis (e.g. $E_{uH}$,
+      $\sigma^{\mu\nu} \cdots \epsilon_{\mu\nu\rho\sigma}$), and more
+      Levi-Civita structures, which are independent in $d$ dimensions and so
+      belong in the Green's basis (111 in the $d = 6$ SMEFT with 3 flavors,
+      $B$-conserving): any $\epsilon$ in a four-fermion operator; in
+      $\psi \bar\psi X D$, the $\epsilon$ sharing exactly one index with $X$
+      while the derivative acts on a fermion; $\epsilon X_1 X_2 X_2$ with two
+      different gauge groups ($BGG$, $BWW$). A consumer that wants
+      MatchmakerEFT's set exactly filters them out.
     - NEVER.
     """
 
@@ -65,6 +68,22 @@ class EpsilonPolicy(enum.Enum):
     EVERYWHERE = "everywhere"
     MATCHMAKER = "matchmaker"
     NEVER = "never"
+
+    @staticmethod
+    def of(value):
+        """@private The policy that `value` names: a member, or its name
+        (`"matchmaker"`, ...)."""
+        if isinstance(value, EpsilonPolicy):
+            return value
+        if isinstance(value, str):
+            for member in EpsilonPolicy:
+                if member.value == value.strip().lower():
+                    return member
+        raise ValueError(
+            "unknown epsilon_policy {!r}: use {}".format(
+                value, ", ".join(repr(member.value) for member in EpsilonPolicy)
+            )
+        )
 
 
 DEFAULT_MAX_GAMMA_RANK = 4
@@ -125,9 +144,12 @@ def slot_index_groups(slot_list):
     return groups
 
 
+@functools.lru_cache(maxsize=4096)
 def structure_groups(slot_list, bilinears, n_epsilons, free_index=False):
-    """Index groups: slots (in order), bilinears, Levi-Civita tensors and,
-    optionally, one free vector index."""
+    """Index groups: slots (in order), bilinears (a tuple), Levi-Civita
+    tensors and, optionally, one free vector index. Memoized: the
+    divergences and relabelings of the structures ask for the same ones
+    many times."""
     return tuple(
         slot_index_groups(slot_list)
         + [
@@ -438,7 +460,7 @@ def lorentz_structures(
                 slot_list, epsilon_policy, max_epsilons
             ):
                 groups = structure_groups(
-                    slot_list, bilinears, n_epsilons, free_index
+                    slot_list, tuple(bilinears), n_epsilons, free_index
                 )
                 for counts in contraction_counts(groups):
                     if _violates_bianchi(groups, counts):

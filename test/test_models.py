@@ -187,9 +187,10 @@ class TestFieldNames(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "two different fields are named X"):
                     builder()
-        # a missing charge is zero: one field, listed twice
+        # a missing charge is zero: one field, listed twice (refused by EFT)
         S = [Field("S", scalar, singlet, charges, boson, 1) for charges in ([], [0])]
-        self.assertEqual(len(basis_document(u1, light + S, 2)["model"]["fields"]), 3)
+        with self.assertRaisesRegex(ValueError, "listed twice"):
+            basis_document(u1, light + S, 2)
 
 
 class TestNoGaugeGroup(unittest.TestCase):

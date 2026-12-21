@@ -4,7 +4,6 @@ from fractions import Fraction
 
 from basisgen import EFT, Field, R_spinor, boson, fermion, irrep, scalar
 from basisgen.algebras import SemisimpleAlgebra
-from basisgen.explicit_basis import green_basis
 from basisgen.lorentz import Chirality, L_spinor, spinor_type
 from basisgen.matching import (
     check,
@@ -63,19 +62,21 @@ class TestMatchingProblem(unittest.TestCase):
         masses = self.masses
         for heavy, bad_masses, names in [
             (set(), masses, ("UV", "EFT")),  # no heavy field
-            ({"phi", "sigma"}, masses, ("UV", "EFT")),  # nothing light but A
             ({"A"}, masses, ("UV", "EFT")),  # gauge fields are light
             ({"sigma"}, {"phi": "mphi"}, ("UV", "EFT")),  # heavy without mass
             ({"sigma"}, {"sigma": "phi"}, ("UV", "EFT")),  # mass named as a field
             ({"sigma"}, {"sigma": "M_s"}, ("UV", "EFT")),  # not a symbol
             ({"sigma"}, masses, ("UV", "UV")),
-            ({"sigma"}, masses, ("UV", "my model")),
+            ({"sigma"}, masses, ("UV", "")),
             ({"nope"}, masses, ("UV", "EFT")),
         ]:
             with self.subTest(heavy=heavy, masses=bad_masses, names=names):
                 with self.assertRaises(ValueError):
                     check_choices(fields, heavy, bad_masses, *names)
         check_choices(fields, {"sigma"}, {"sigma": "Msigma"})  # phi massless
+        check_choices(fields, {"phi", "sigma"}, masses)  # only A light: the EFT of the photon
+        # what only FeynRules refuses: its writer checks it (`feynrules_files`)
+        check_choices(fields, {"sigma"}, {"sigma": "Pi"}, "UV", "my model")
 
     def test_fields_with_one_name(self):
         """Two different fields named sigma: the heavy fields and the masses
@@ -130,7 +131,7 @@ class TestMatchingProblem(unittest.TestCase):
     def test_eft_is_the_light_basis(self):
         self.assertEqual(
             self.problem["eft"]["document"]["classes"],
-            green_basis(EFT(U1, self.light_fields), 6).to_document(hermiticity=True)["classes"],
+            EFT(U1, self.light_fields).green_basis(6).to_document(hermiticity=True)["classes"],
         )
 
 
@@ -197,3 +198,52 @@ class TestFermions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIndependentOfFeynRules(unittest.TestCase):
+    """A matching problem takes what its documents take; what FeynRules
+    cannot write stops only `feynrules_files`."""
+
+    def test_what_feynrules_cannot_write(self):
+        import warnings
+
+        from basisgen.matching import MatchingProblem, feynrules_files
+
+        SU3 = algebra("SU3")
+        q = Field("q", L_spinor, irrep(SU3, "0 1"), [1])  # a fermion in the antitriplet
+        E = Field("E", scalar, irrep(SU3, "0 0"), [0])  # a name of Mathematica
+        cases = [
+            (SU3, [q, q.conjugate, E], {"E": "Pi"}, "conjugate representations"),
+            (algebra("SO5"), [Field("v", scalar, irrep("SO5", "1 0"))], {"v": "Mv"}, "SU\\(N\\)"),
+        ]
+        for group, fields, masses, message in cases:
+            with self.subTest(message=message), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                problem = matching_problem(group, fields, set(masses), masses, eft_dimension=5)
+                self.assertEqual(MatchingProblem.load(json.dumps(problem)), problem)
+                with self.assertRaisesRegex(NotImplementedError, message):
+                    feynrules_files(problem)
+
+    def test_field_names_of_the_documents(self):
+        """A field whose name is not an identifier is named as in its
+        documents (`H'` -> `H`) in the heavy fields and the masses."""
+        import warnings
+
+        H = Field("H'", scalar, SINGLET, [0], boson, 1)
+        phi = Field("phi+", scalar, SINGLET, [1], boson, 1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            problem = matching_problem(U1, [H, phi, phi.conjugate], {"H'"}, {"H'": "MH", "phi+": "m"},
+                                       eft_dimension=4)
+        check(problem)
+        self.assertEqual(problem["heavy"], ["H"])
+        self.assertEqual(problem["uv"]["document"]["theory"]["masses"], {"H": "MH", "phi": "m"})
+        self.assertEqual(problem["eft"]["document"]["theory"]["masses"], {"phi": "m"})
+
+    def test_check(self):
+        problem = matching_problem(U1, [Field("S", scalar, SINGLET, [0], boson, 1)], {"S"}, {"S": "MS"},
+                                   eft_dimension=4)
+        for heavy, message in ([], "non-empty"), (["T"], "not a field"), ("S", "list"):
+            with self.subTest(heavy=heavy):
+                with self.assertRaisesRegex(ValueError, message):
+                    check(dict(problem, heavy=heavy))

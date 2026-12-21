@@ -3,6 +3,8 @@ against sympy's, its use as the domain of a DomainMatrix against numpy,
 and the choice of field of `coefficients.number_field`."""
 
 import random
+import subprocess
+import sys
 from fractions import Fraction
 
 import numpy as np
@@ -11,7 +13,7 @@ import sympy as sp
 from sympy.polys.matrices import DomainMatrix
 
 from basisgen.coefficients import converter, number_field
-from basisgen.radicals import RADICALS, CoercionFailed, Radical
+from basisgen.radicals import RADICALS, CoercionFailed, Radical, exact_number
 
 ATOMS = [
     sp.S.One, sp.I, sp.sqrt(2), sp.sqrt(3), sp.sqrt(5), sp.sqrt(6), sp.sqrt(15), sp.sqrt(17),
@@ -245,3 +247,66 @@ class TestNumberField:
 
 def test_radical_class():
     assert isinstance(radical(2), Radical) and radical(2).parent() is RADICALS
+
+
+def test_exact_number_is_not_identified_numerically():
+    """Exact numbers keep their value: `sympy.nsimplify` identifies them
+    numerically and returns other numbers for these."""
+    from basisgen.coefficients import simplified
+    from basisgen.feynrules import mathematica_number
+
+    value = -61 * sp.sqrt(35) / 35
+    assert sp.nsimplify(value) != value  # the reason for exact_number
+    assert exact_number(value) == value
+    assert mathematica_number(-13 * sp.sqrt(30) / 160) == "-13*Sqrt[30]/160"
+    assert simplified(sp.Rational(-221323, 35286)) == sp.Rational(-221323, 35286)
+
+
+def test_exact_number_forms():
+    assert exact_number(sp.sqrt(8) / sp.sqrt(3)) == 2 * sp.sqrt(6) / 3
+    assert exact_number(1 / (1 + sp.sqrt(2))) == sp.sqrt(2) - 1
+    assert exact_number(sp.sqrt(2) * sp.sqrt(3) - sp.sqrt(6)) == 0
+    assert exact_number(Fraction(3, 2)) == sp.Rational(3, 2)
+    # floats are identified
+    assert exact_number(0.5) == sp.Rational(1, 2)
+    assert exact_number(sp.sqrt(2).evalf() * sp.sqrt(2)) == 2
+    # outside the field: as it is
+    nested = sp.sqrt(2 + sp.sqrt(3))
+    assert sp.simplify(exact_number(nested) - nested) == 0
+
+
+def test_singlet_components_are_exact():
+    """Components with numbers like 61 sqrt(35) / 35, which nsimplify
+    changes."""
+    import basisgen as bg
+
+    singlets = bg.singlets([bg.irrep("SU2", label) for label in ("10", "9", "8", "7")])
+    components = singlets[3].components()
+    assert components[6, 4, 6, 3] == -61 * sp.sqrt(35) / 35
+    assert all(
+        RADICALS.to_sympy(RADICALS.from_sympy(value)) == value
+        for value in components.values()
+    )
+
+
+def test_import_without_sympy():
+    """sympy is optional for counting: without it basisgen imports, counts,
+    and refuses only the operations that need sympy."""
+    script = (
+        "import sys\n"
+        "sys.modules['sympy'] = None\n"  # every import of sympy fails
+        "import basisgen as bg\n"
+        "assert bg.radicals.RADICALS is None\n"
+        "eft = bg.smeft(1)\n"
+        "print(eft.invariants(6).count())\n"
+        "try:\n"
+        "    eft.green_basis(6)\n"
+        "except Exception as error:\n"
+        "    print(error)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+    count, error = result.stdout.splitlines()
+    assert int(count) == 100
+    assert error == "SymPy is required for this operation"

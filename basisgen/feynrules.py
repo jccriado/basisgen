@@ -1,4 +1,4 @@
-"""Plain FeynRules output of operator documents.
+r"""Plain FeynRules output of operator documents.
 
 `write_feynrules_model` writes, from a BasisGen operator document with a
 theory section (see `serialization` and `basisgen.theory`), a FeynRules
@@ -9,6 +9,17 @@ invariant tensors as parameters with `Value`s), as `NAME.fr`, and
 is `ModelWriter`; `Conventions` gives the FeynRules names.
 
 Conventions:
+- Gauge groups: the SU(N) factors and the U(1)s of the document (other
+  simple algebras: NotImplementedError). The field strength of a simple
+  factor (one per factor) is its gauge boson; the field strengths that are
+  singlets are the bosons of the U(1)s in order: the n-th abelian field
+  strength of the fields is the boson of the n-th U(1). A factor or U(1)
+  with no field strength (marked `global` in the document) is a global
+  symmetry: it is not a FeynRules gauge group (no boson, no coupling, and
+  the covariant derivatives `DC` do not see it); its indices are declared,
+  and its generators and structure constants are tensor parameters.
+- Flavor indices: one per number of flavors, `Generation` for the largest
+  and `Generation<n>` for the others.
 - Spin indices are explicit: `Fbar[s1,...].F[s2,...] Ga[mu,s1,s2]`.
 - Vector fields (not gauge bosons) are V classes with their Lorentz index
   first, `V[mu, ...]`; with a mass, FeynRules takes them as Proca fields.
@@ -17,21 +28,21 @@ Conventions:
   of `NAME.fr` (derivatives of fermions are expanded in place, since
   `Dot` does not distribute over sums). `gamma_products="unsymmetrised"`
   writes MatchmakerEFT's unsymmetrised products instead.
-- The formal gauge fields of BMHV counterterms (`basisgen.counterterms`)
-  are the gauge bosons of their factors (`Conventions.gauge_fields`):
-  the covariant jet D_(mu_1 ... D_mu_n A_nu) is the average of the n + 1
-  terms `DSym[W[s_k, a], {others}]` (one per index s_k on the field;
-  nested `del`s for a U(1) boson), and a combination of U(1)s is
-  sum_j r_j g_j B_j. The spurion gauge fields of a spurion basis
-  (`counterterms.spurion_basis`) are, by default, their own background
-  vector classes instead (`Conventions.backgrounds`, the "fields" mode). Use
-  `counterterms.add_counterterms` (or the `counterterms` option of the
-  writers) to add them to a theory.
+- The formal gauge fields of BMHV counterterms (`basisgen.counterterms`) are
+  the gauge bosons of their factors (`Conventions.gauge_fields`): the covariant
+  jet $D_{(\mu_1} \cdots D_{\mu_n} A_{\nu)}$ is the average of the $n + 1$
+  terms `DSym[W[s_k, a], {others}]` (one per index $s_k$ on the field; nested
+  `del`s for a U(1) boson), and a combination of U(1)s is $\sum_j r_j g_j B_j$.
+  The spurion gauge fields of a spurion basis (`counterterms.counterterm_basis`
+  with `spurions=True`) are, by default, their own background vector classes instead
+  (`Conventions.backgrounds`, the "fields" mode). Use
+  `counterterms.add_counterterms` (or the `counterterms` option of the writers)
+  to add them to a theory.
 - Chiral fields carry their projector (`LL = left[lL]`); `ProjM`/`ProjP`
   appear only next to Dirac fields.
-- `psi_a^T C Gamma psi_b` is `CC[psi_a bar].Gamma.psi_b` and
-  `psibar_a Gamma C psibar_b^T` is `psibar_a.Gamma.CC[psi_b]`, which
-  assumes FeynRules' `bar(psi^c) = psi^T C` (eta = epsilon = -1).
+- $\psi_a^T C \Gamma \psi_b$ is `CC[psi_a bar].Gamma.psi_b` and
+  $\bar\psi_a \Gamma C \bar\psi_b^T$ is `psibar_a.Gamma.CC[psi_b]`, which
+  assumes FeynRules' $\overline{\psi^c} = \psi^T C$ ($\eta = \epsilon = -1$).
 - FeynRules' covariant derivative acts on a class with the generators of
   the representation of its indices. A complex scalar or vector in
   conjugate representations (an antitriplet) is therefore written as the
@@ -40,6 +51,8 @@ Conventions:
   (`Conventions.conjugated`). Fermions in conjugate representations are
   not supported (declare the conjugate field instead).
 """
+
+from __future__ import annotations
 
 import dataclasses
 import functools
@@ -50,13 +63,16 @@ import pathlib
 import re
 
 from basisgen.optional_sympy_import import sp
+from basisgen.radicals import exact_number
 from basisgen.reality import has_real_basis
 from basisgen.theory import Theory, free_theory, sanitized
 from basisgen.serialization import (
     exact,
     field_gauge_keys,
+    global_gauge_ids,
+    identity_tensors,
     representation_generators,
-    from_document,
+    Document,
     parse_exact,
     render_operator,
     symmetry_text,
@@ -69,7 +85,35 @@ PROTECTED = ("alpha", "Ltot", "Quantum", "invepsilonbar", "onelooporder", "sSS",
 # symbols. (W works as a class name in FeynRules 2.3.)
 RESERVED = frozenset("S F V U T R C D E I N O".split())
 
+# Symbols with a meaning of their own in a model: Mathematica's and FeynRules'
+# that it writes or that are protected (heads, constants, options of the
+# classes and parameters), the helpers (`HELPERS`), the variables of its
+# Lagrangian and the words MatchmakerEFT reserves (`PROTECTED`). A class or
+# parameter of the same name would be one of them.
+WRITER_SYMBOLS = RESERVED | frozenset(PROTECTED) | frozenset("""
+    Pi Sqrt Exp Log Sin Cos Tan Re Im Abs Conjugate Gamma Infinity Degree Dot Plus Times
+    Power Sum Range Table Module Block Function Fold Permutations Signature Length SparseArray
+    Ga GaAS GaChain DSym DC HC CC FS Eps ProjP ProjM del left right IndexDelta Index IndexRange
+    IndexStyle ExpandIndices Mass Width ClassName SelfConjugate Indices QuantumNumbers
+    Unphysical Definitions ParameterType Internal External ComplexParameter Value Abelian
+    CouplingConstant GaugeBoson Charge StructureConstant Representations FullName
+    lagself lagpair lagherm lagany
+""".split())
+# the dummy indices of the Lagrangian blocks (`_Symbols`: mu1, sp1, ff1, ga1,
+# gl1), the blocks (`LBasis1`) and the flavor indices (`Generation`,
+# `Generation2`)
+WRITER_PATTERN = re.compile(r"^(?:(?:mu|sp|ff|ga|gl)\d+|LBasis\d+|Generation\d*)$")
+
 SYMBOL = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")  # Mathematica symbols, without $
+
+
+def writer_symbol(name) -> bool:
+    """Whether `name` is a symbol that every plain FeynRules model of the
+    writer uses with its own meaning (`WRITER_SYMBOLS`, `WRITER_PATTERN`),
+    so that no field or parameter can have it."""
+    return name in WRITER_SYMBOLS or bool(WRITER_PATTERN.match(name))
+
+
 MODEL_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 HELPERS = """\
@@ -117,6 +161,10 @@ class Conventions:
     abelian: dict
     representations: dict
     flavor_index: str = "Generation"
+    # {number of flavors: flavor index name}, one index per number of
+    # flavors (`flavor_index` for the largest; by default `flavor_index`
+    # for all)
+    flavor_indices: dict = dataclasses.field(default_factory=dict)
     always_flavor: frozenset = frozenset()
     base_model: str = None
     gamma_products: str = "antisymmetrized"
@@ -136,18 +184,20 @@ class Conventions:
     # {global index type id: FeynRules index name} (the right index of a
     # spurion Omega, `basisgen.omega`)
     global_indices: dict = dataclasses.field(default_factory=dict)
+    # the ids of the factors and U(1)s that are global symmetries (no field
+    # strength among the fields): not FeynRules gauge groups
+    global_factors: frozenset = frozenset()
 
     @staticmethod
-    def generic(doc, gauge_field_mode=None):
-        """Names derived from the document's ids.
+    def generic(doc, gauge_field_mode=None) -> Conventions:
+        r"""Names derived from the document's ids.
 
         `gauge_field_mode`: how the spurion gauge fields of a spurion basis
-        (`counterterms.spurion_basis`) are written: "fields" (the default
-        for a spurion document), each as its own real background vector
-        class in its gauge representation (`W_Q[mu, I]`, no kinetic term),
-        or "identity", as the gauge boson of its factor (the Omega = 1
-        limit; the formal gauge fields of an Omega = 1 basis are always
-        written so)."""
+        (`counterterms.counterterm_basis` with `spurions=True`) are written: "fields" (the default for a
+        spurion document), each as its own real background vector class in its
+        gauge representation (`W_Q[mu, I]`, no kinetic term), or "identity", as
+        the gauge boson of its factor (the $\Omega = 1$ limit; the formal gauge
+        fields of an $\Omega = 1$ basis are always written so)."""
         model = doc["model"]
         record = doc.get("options", {}).get("counterterms", {})
         if gauge_field_mode is None:
@@ -227,6 +277,11 @@ class Conventions:
             if field["lorentz"] == "field_strength":
                 if field["gauge"]:
                     factor = reps[field["gauge"][0].rstrip("*")]["factor"]
+                    if factor in vectors.values():
+                        raise ValueError(
+                            "field strengths %s and %s of one gauge factor %s: the FeynRules "
+                            "output writes one gauge boson per factor" % (
+                                next(f for f, g in vectors.items() if g == factor), name, factor))
                     groups[factor]["boson"] = name
                     field_indices[name] = [factor]
                 elif free_abelian:
@@ -235,10 +290,17 @@ class Conventions:
                 else:
                     raise ValueError("field strength %s of no gauge factor" % name)
                 vectors[name] = factor
+        # one flavor index per number of flavors: Generation for the largest
+        counts = sorted({field["flavors"] for field in model["fields"] if field["flavors"] > 1})
+        flavor_indices = {
+            n: "Generation" if n == counts[-1] else "Generation%d" % n for n in counts
+        }
         return Conventions(
             fields=fields, field_indices=field_indices, groups=groups,
             abelian=abelian, representations=representations, chiral=chiral,
+            flavor_indices=flavor_indices,
             vectors=vectors, gauge_fields=gauge_fields, backgrounds=backgrounds,
+            global_factors=frozenset(global_gauge_ids(model)),
             global_indices={
                 entry["id"]: re.sub(r"[^A-Za-z0-9]", "", entry["id"])
                 for entry in model.get("global_indices", [])
@@ -250,12 +312,74 @@ class Conventions:
             ),
         )
 
-    def declared(self):
+    def declared(self) -> set[str]:
         out = set()
         for names in self.groups.values():
             if names["eps"] != "Eps":
                 out.add(names["eps"])
             out.add(names["dsym"])
+        return out
+
+    def flavor_index_of(self, n) -> str:
+        """The flavor index of the fields with `n` flavors."""
+        return self.flavor_indices.get(n, self.flavor_index)
+
+    def flavor_style(self, index) -> str:
+        """The FeynRules index style of a flavor index: `fl` for
+        `flavor_index`, `fl` and letters for the others (MatchmakerEFT
+        strips the digits of index names)."""
+        if index in self.index_styles:
+            return self.index_styles[index]
+        if index == self.flavor_index:
+            return "fl"
+        return "fl" + index_style(int(index[len(self.flavor_index):]))[2:]
+
+    def symbols(self, doc) -> dict[str, str]:
+        """{symbol: what it names} of the names these conventions give in
+        the model of `doc`, besides its parameters: the classes and their
+        antiparticles, the gauge groups (group, coupling, boson, structure
+        constants, ...), the representations (generators, indices), the
+        flavor and global indices and the invariant tensors. Raises
+        ValueError if two of them have one name."""
+        out = {}
+
+        def add(name, what):
+            if out.setdefault(name, what) != what:
+                raise ValueError("FeynRules name %s is %s and %s" % (name, out[name], what))
+
+        for field in doc["model"]["fields"]:
+            name = field["name"]
+            if name not in self.fields:
+                continue
+            classes = [self.fields[name]] + ([self.chiral[name][1]] if name in self.chiral else [])
+            for class_name in classes:
+                add(class_name, "the class of the field %s" % name)
+                if field["lorentz"] != "field_strength" and not field.get("self_conjugate"):
+                    add(class_name + "bar", "the antiparticle of the field %s" % name)
+        for kind, entries in (("gauge factor", self.groups), ("U(1)", self.abelian)):
+            for factor, names in entries.items():
+                for key, value in names.items():
+                    if not value or (key == "boson" and value in self.vectors) or value == "Eps":
+                        continue
+                    add(value, "the {} of the {} {}".format(key.replace("_", " "), kind, factor))
+                    if key == "structure":
+                        add(value + "Values", "the values of the structure constants of %s" % factor)
+        for rep_id, names in self.representations.items():
+            if names["generator"] is None and "generators" not in names:
+                continue  # adjoint: the adjoint index of its factor
+            add(names["index"], "the index of the representation %s" % rep_id)
+            for generator in ([names["generator"]] if names["generator"] else []) + list(
+                names.get("generators", {}).values()
+            ):
+                add(generator, "a generator of the representation %s" % rep_id)
+                add(generator + "Values", "the values of a generator of %s" % rep_id)
+        for index_type, name in self.global_indices.items():
+            add(name, "the global index %s" % index_type)
+        for n, name in self.flavor_indices.items():
+            add(name, "the flavor index of %d flavors" % n)
+        for tensor_id, tensor in doc.get("tensors", {}).items():
+            if tensor.get("kind") == "components":
+                add(cg_name(tensor_id), "the invariant tensor %s" % tensor_id)
         return out
 
 
@@ -291,7 +415,7 @@ def coefficient_name(name):
 def mathematica_number(value):
     """Mathematica text of a sympy number of Q(sqrt(n), i) (kept: the
     components of a tensor are a few numbers, many times)."""
-    text = str(sp.nsimplify(value))
+    text = str(exact_number(value))
     text = re.sub(r"sqrt\((\d+)\)", r"Sqrt[\1]", text)
     return text.replace("**", "^")
 
@@ -367,6 +491,7 @@ class TermWriter:
         self.fields = {field["name"]: field for field in doc["model"]["fields"]}
         self.reps = {rep["id"]: rep for rep in doc["model"]["representations"]}
         self.tensors = doc["tensors"]
+        self.identities = identity_tensors(doc)  # tensors in components that are deltas
         self.generator_scale = {}  # tensor id -> (scale, FeynRules name)
         for rep in doc["model"]["representations"]:
             for factor, entry in representation_generators(rep).items():
@@ -638,6 +763,8 @@ class TermWriter:
             if scale != 1:
                 text = "{}*{}".format(mathematica_number(1 / scale), text)
             return text
+        if entry["tensor"] in self.identities:  # a Kronecker delta
+            return "IndexDelta[{}]".format(", ".join(labels))
         if kind == "components":
             return "{}[{}]".format(cg_name(entry["tensor"]), ", ".join(labels))
         names = self.conventions.groups[self.reps[tensor["indices"][0].rstrip("*")]["factor"]]
@@ -730,7 +857,10 @@ def cg_name(tensor_id):
 # Which operators enter the Lagrangian, and how
 
 
-def check_export_options(doc, green_basis=True, conventions=None):
+CC_CONVENTION = "the CC[] mapping assumes eta = epsilon = -1"
+
+
+def check_export_options(doc, green_basis=True, conventions=None) -> list[str]:
     """Problems with a document for the FeynRules output (a list of
     messages; the first one is MatchmakerEFT's requirement), those of its
     fields included (`target_problems`; `conventions`: by default the
@@ -741,7 +871,7 @@ def check_export_options(doc, green_basis=True, conventions=None):
     if doc["conventions"]["gamma5"] != "NDR":
         problems.append("MatchmakerEFT uses NDR (anticommuting gamma5)")
     if doc["conventions"]["charge_conjugation"] != {"eta": -1, "epsilon": -1}:
-        problems.append("the CC[] mapping assumes eta = epsilon = -1")
+        problems.append(CC_CONVENTION)
     if not options.get("reduce_statistics", True):
         problems.append("statistics must be imposed (reduce_statistics=True)")
     if green_basis and not options.get("ibp", False):
@@ -753,11 +883,24 @@ def check_export_options(doc, green_basis=True, conventions=None):
     return problems + target_problems(doc, conventions)
 
 
+def group_problems(doc):
+    """The gauge factors of a document that the FeynRules text cannot
+    declare: those that are not SU(N) (a list of messages). The rest of the
+    model (its theory, names and terms) does not depend on them, so these
+    stop only the writing of the text, not the documents and matching
+    problems that other tools read."""
+    return [
+        "gauge factor %s (algebra %s): the FeynRules output writes SU(N) gauge groups "
+        "only, not SO(N), Sp(N) or the exceptional algebras" % (factor["id"], factor["algebra"])
+        for factor in doc["model"]["gauge"]["factors"] if not factor["algebra"].startswith("A")
+    ]
+
+
 def target_problems(doc, conventions):
     """The fields of a document that the FeynRules output cannot write (a
-    list of messages)."""
+    list of messages), with its `group_problems`."""
     reps = {rep["id"]: rep for rep in doc["model"]["representations"]}
-    problems = []
+    problems = group_problems(doc)
     for field in doc["model"]["fields"]:
         kind = conjugate_representation(field, reps)
         if kind == "all" and field["name"] not in conventions.conjugated:
@@ -926,29 +1069,59 @@ class ModelWriter:
         self._check_names()
 
     def _check_target(self):
+        """The problems that make the model wrong; the gauge groups that the
+        text cannot declare are refused when it is written (`fr_file`)."""
+        groups = set(group_problems(self.doc))
         for problem in target_problems(self.doc, self.conventions):
-            raise NotImplementedError(problem)
+            if problem not in groups:
+                raise NotImplementedError(problem)
+        problems = check_export_options(self.doc, green_basis=False, conventions=self.conventions)
+        if CC_CONVENTION in problems and self._charge_conjugation_pairings():
+            raise ValueError(
+                "the document's charge conjugation convention is %s: %s, which the operators with "
+                "charge-conjugate pairings need" % (self.doc["conventions"]["charge_conjugation"],
+                                                    CC_CONVENTION))
+
+    def _charge_conjugation_pairings(self) -> bool:
+        """Whether an operator of the theory has a pairing psi^T C psi (or
+        its conjugate), written with CC[]."""
+        return any(
+            bilinear["kind"] in ("C", "Cbar")
+            for _, ops in self.classes for op, _ in ops
+            for term in op["terms"] for bilinear in term["monomial"]["bilinears"]
+        )
 
     def _check_names(self):
         if not MODEL_NAME.match(self.name):
             raise ValueError("model name %r: use letters, digits and _" % self.name)
         names = list(self.conventions.fields.values())
-        for group in self.conventions.groups.values():
-            names += [v for v in group.values() if v]
-        for name in names + list(self.theory.parameters):
+        for group in self.conventions.groups.values():  # (FeynRules' Eps for a group's epsilon)
+            names += [v for k, v in group.items() if v and not (k == "eps" and v == "Eps")]
+        symbols = self.conventions.symbols(self.doc)  # also: no two of them with one name
+        for name in names + list(symbols) + list(self.theory.parameters):
             if not SYMBOL.match(name):
                 raise ValueError("%r is not a Mathematica symbol (letters and digits)" % name)
         for word in PROTECTED:
             for name in names:
                 if word in name:
                     raise ValueError("FeynRules name %s contains %s" % (name, word))
-        reserved = RESERVED & set(names)
+        own = set(self.conventions.flavor_indices.values()) or (  # the flavor indices
+            {self.conventions.flavor_index} if self._flavor_indices() else set())
+        reserved = sorted(name for name in (set(names) | set(symbols)) - own if writer_symbol(name))
         if reserved:
-            raise ValueError("reserved FeynRules names %s" % sorted(reserved))
+            raise ValueError(
+                "reserved FeynRules names %s (%s): FeynRules, Mathematica or the model's Lagrangian "
+                "use them; rename the fields" % (reserved, "; ".join(
+                    symbols.get(name, "a name of the model") for name in reserved)))
+        for name in self.theory.parameters:
+            if writer_symbol(name) or name in symbols:
+                raise ValueError("parameter %s: %s in the FeynRules model; rename it" % (
+                    name, "a symbol of FeynRules, Mathematica or the model's Lagrangian"
+                    if writer_symbol(name) else "the name of " + symbols[name]))
 
     # coefficients
 
-    def needs_split(self, op):
+    def needs_split(self, op) -> bool:
         """Whether the coefficient of `op` is written as one parameter per
         kept shape tuple: the flavored couplings are general tensors, so
         when a general coefficient is not exact (`complete` false) and
@@ -956,31 +1129,51 @@ class ModelWriter:
         symmetry = op["coefficient"]["symmetry"]
         return not symmetry["complete"] and len(symmetry["shapes"]) > 1
 
-    def parameter(self, op):
+    def parameter(self, op) -> str | None:
         """The parameter that is the whole coefficient of `op`, or None."""
         return self.theory.bare_parameter(self.coefficients[op["id"]], op)
 
-    def is_complex(self, op, role):
+    def is_complex(self, op, role) -> bool:
         parameter = self.parameter(op)
         if parameter is None:
             return role != "self"
         return self.theory.is_complex(parameter)
 
-    def coefficient_declarations(self):
+    def coefficient_declarations(self) -> list[str]:
         out = []
+        flavors_of = self.parameter_flavors()
         for parameter in self.theory.data["parameters"]:
             entry = ["    ParameterType -> Internal"]
             n = parameter["indices"]
             if n:
-                entry.append("    Indices -> {{{}}}".format(
-                    ", ".join(["Index[{}]".format(self.conventions.flavor_index)] * n)
-                ))
+                flavors = flavors_of.get(parameter["name"], [None] * n)
+                entry.append("    Indices -> {{{}}}".format(", ".join(
+                    "Index[{}]".format(self.conventions.flavor_index_of(k)) for k in flavors
+                )))
             if not parameter["real"]:
                 entry.append("    ComplexParameter -> True")
             out.append("  {} == {{\n{}\n  }}".format(parameter["name"], ",\n".join(entry)))
         return out
 
-    def operator_text(self, op, symbols):
+    def parameter_flavors(self) -> dict[str, list[int]]:
+        """{flavored parameter: the numbers of flavors of its indices}, from
+        the operators it is the coefficient of."""
+        out = {}
+        for _, op, _, text in self.theory.terms:
+            parameter = self.theory.bare_parameter(text, op)
+            if parameter is None or not op["coefficient"]["indices"]:
+                continue
+            field_of = {
+                slot["flavor"]: slot["field"]
+                for term in op["terms"] for slot in term["monomial"]["slots"] if "flavor" in slot
+            }
+            flavors = [self.fields[field_of[label]]["flavors"] for label in op["coefficient"]["indices"]]
+            if out.setdefault(parameter, flavors) != flavors:
+                raise ValueError("parameter %s is the coefficient of operators with different "
+                                 "numbers of flavors" % parameter)
+        return out
+
+    def operator_text(self, op, symbols) -> str:
         text = self.coefficients[op["id"]]
         parameter = self.parameter(op)
         scale = self.theory.factor(op)  # the term's canonical factor
@@ -994,14 +1187,14 @@ class ModelWriter:
         factor = "({})".format(sp.mathematica_code(expression))
         return self.terms.operator(op, symbols, factor=factor, diagonal=diagonal)
 
-    def hermitized(self, op, role):
-        """A hermitian operator with flavor indices and a complex
-        coefficient C: written as (C O + h.c.)/2."""
+    def hermitized(self, op, role) -> bool:
+        r"""A hermitian operator with flavor indices and a complex coefficient
+        $C$: written as $(C O + \text{h.c.})/2$."""
         return role == "self" and bool(op["coefficient"]["indices"]) and self.is_complex(op, role)
 
     # gauge functions
 
-    def used_tensors(self):
+    def used_tensors(self) -> set[str]:
         used = set()
         for _, ops in self.classes:
             for op, _ in ops:
@@ -1012,11 +1205,13 @@ class ModelWriter:
     def _index_name(self, index_type):
         return self.conventions.representations[index_type.rstrip("*")]["index"]
 
-    def gauge_function(self, tensor_id):
+    def gauge_function(self, tensor_id) -> tuple[str, bool] | None:
         """(FeynRules name, needs a declaration) of a tensor, or None for
         generators and structure constants."""
         tensor = self.doc["tensors"][tensor_id]
         kind = tensor["kind"]
+        if tensor_id in self.terms.identities:  # IndexDelta
+            return None
         if kind == "components":
             return cg_name(tensor_id), True
         if kind not in ("levi_civita", "symmetric_constants"):
@@ -1026,8 +1221,48 @@ class ModelWriter:
             return names["eps"], names["eps"] != "Eps"
         return names["dsym"], True
 
-    def gauge_declarations(self):
+    def global_group_tensors(self) -> list[tuple[str, str, object]]:
+        """[(FeynRules name, tensor id, scale)] of the structure constants
+        and generators of the global factors, which are not gauge groups:
+        they are tensor parameters."""
+        c = self.conventions
+        out = []
+        for rep in self.doc["model"]["representations"]:
+            if rep["basis"] == "adjoint" and rep["factor"] in c.global_factors:
+                out.append((c.groups[rep["factor"]]["structure"], rep["structure_constants"], 1))
+            for factor, entry in representation_generators(rep).items():
+                if factor in c.global_factors:
+                    out.append((generator_name(c, rep, factor), entry["tensor"], parse_exact(entry["scale"])))
+        return out
+
+    def _tensor_declaration(self, name, tensor, scale=1):
+        """The M$Parameters entry of a tensor parameter, with every component
+        as its `Value` (as FeynRules needs for tensor parameters) if
+        `tensor_values`."""
+        components = {tuple(key): scale * parse_exact(v) for key, v in tensor["components"]}
+        value = ""
+        if self.tensor_values:
+            value = ",\n    Value -> {{{}}}".format(", ".join(
+                "{}[{}] -> {}".format(
+                    name, ", ".join(str(i + 1) for i in key), mathematica_number(components.get(key, 0)),
+                )
+                for key in itertools.product(*(range(n) for n in self._dims(tensor)))
+            ))
+        complex_ = any(sp.im(v) != 0 for v in components.values())
+        return (
+            "  {} == {{\n    ParameterType -> Internal,\n    Indices -> {{{}}},\n"
+            "    ComplexParameter -> {}{}\n  }}".format(
+                name, ", ".join("Index[{}]".format(self._index_name(t)) for t in tensor["indices"]),
+                "True" if complex_ else "False", value,
+            )
+        )
+
+    def gauge_declarations(self) -> list[str]:
         out, seen = [], set()
+        for name, tensor_id, scale in self.global_group_tensors():
+            if name not in seen:
+                seen.add(name)
+                out.append(self._tensor_declaration(name, self.doc["tensors"][tensor_id], scale))
         for tensor_id in sorted(self.used_tensors()):
             function = self.gauge_function(tensor_id)
             if function is None or not function[1] or function[0] in seen:
@@ -1068,7 +1303,7 @@ class ModelWriter:
     def _dims(self, tensor):
         return [self.reps[t.rstrip("*")]["dimension"] for t in tensor["indices"]]
 
-    def group_data(self):
+    def group_data(self) -> list[tuple[str, str, str]]:
         """[(factor id, FeynRules name, SparseArray text)] of the generators
         and structure constants."""
         out = []
@@ -1089,7 +1324,7 @@ class ModelWriter:
                 ))
         return out
 
-    def gauge_data(self):
+    def gauge_data(self) -> dict[str, str]:
         """{FeynRules name: SparseArray text} of the generators, structure
         constants and invariant tensors of the operators (1-based indices)."""
         entries = {name: value for _, name, value in self.group_data()}
@@ -1108,10 +1343,13 @@ class ModelWriter:
         """[(boson, adjoint index or None)] of the gauge groups."""
         c = self.conventions
         model = self.doc["model"]
-        out = [(c.abelian[entry["id"]]["boson"], None) for entry in model["gauge"]["abelian"]]
+        out = [
+            (c.abelian[entry["id"]]["boson"], None) for entry in model["gauge"]["abelian"]
+            if entry["id"] not in c.global_factors
+        ]
         out += [
             (c.groups[factor["id"]]["boson"], c.groups[factor["id"]]["adjoint_index"])
-            for factor in model["gauge"]["factors"]
+            for factor in model["gauge"]["factors"] if factor["id"] not in c.global_factors
         ]
         return out
 
@@ -1123,7 +1361,7 @@ class ModelWriter:
         """(blocks, names) with the target's own blocks added."""
         return blocks, names
 
-    def lagrangian(self):
+    def lagrangian(self) -> str:
         blocks, names = [], []
         for number, (cls, ops) in enumerate(self.classes, 1):
             symbols = _Symbols()
@@ -1136,7 +1374,8 @@ class ModelWriter:
             # of a block with that name then replaces the index
             name = "LBasis{}".format(number)
             names.append(name)
-            header = from_document(self.doc).class_header(cls)
+            # NAME.fr is ASCII: the index of a gauge field (W_μ) by its name
+            header = Document.load(self.doc).class_header(cls).replace("μ", "mu")
             statements, result = [], []
             variables = (("self", "lagself"), ("pair", "lagpair"), ("hermitized", "lagherm"),
                          ("unanalysed", "lagany"))
@@ -1164,19 +1403,27 @@ class ModelWriter:
 
     # skeleton (no base model)
 
-    def skeleton(self):
+    def skeleton(self) -> str:
         c = self.conventions
         model = self.doc["model"]
+        # the global factors are not gauge groups (`gauge_declarations` declares their tensors)
         lines = ["M$GaugeGroups = {"]
         groups = []
         for entry in model["gauge"]["abelian"]:
+            if entry["id"] in c.global_factors:
+                continue
             names = c.abelian[entry["id"]]
             groups.append(
                 "  {group} == {{\n    Abelian -> True,\n    CouplingConstant -> {coupling},\n"
                 "    GaugeBoson -> {boson},\n    Charge -> {charge}\n  }}".format(**names)
             )
-        data = self.group_data() if self.tensor_values else []
+        data = [
+            entry for entry in (self.group_data() if self.tensor_values else [])
+            if entry[0] not in c.global_factors
+        ]
         for factor in model["gauge"]["factors"]:
+            if factor["id"] in c.global_factors:
+                continue
             names = c.groups[factor["id"]]
             # a joint index is in the representations of each of its factors
             reps = [
@@ -1201,23 +1448,25 @@ class ModelWriter:
                         ", ".join(definitions)) if definitions else "", **names
                 )
             )
-        lines.append(",\n".join(groups))
-        lines.append("};\n")
+        if groups:
+            lines.append(",\n".join(groups))
+            lines.append("};\n")
+        else:
+            lines = ["M$GaugeGroups = {};\n"]
         if data:
             lines.insert(0, "(* Generators and structure constants, with 1-based indices *)")
             lines[1:1] = ["{}Values = {};".format(name, value) for _, name, value in data] + [""]
         for rep in model["representations"]:
             index = c.representations[rep["id"]]["index"]
             lines.append("IndexRange[Index[{}]] = Range[{}];".format(index, rep["dimension"]))
-        max_flavors = max((f["flavors"] for f in model["fields"]), default=1)
-        if max_flavors > 1:
-            lines.append("IndexRange[Index[{}]] = Range[{}];".format(c.flavor_index, max_flavors))
+        flavors = self._flavor_indices()
+        for n, index in flavors:
+            lines.append("IndexRange[Index[{}]] = Range[{}];".format(index, n))
         for n, rep in enumerate(model["representations"]):
             index = c.representations[rep["id"]]["index"]
             lines.append("IndexStyle[{}, {}];".format(index, c.index_styles.get(index, index_style(n))))
-        if max_flavors > 1:
-            lines.append("IndexStyle[{}, {}];".format(
-                c.flavor_index, c.index_styles.get(c.flavor_index, "fl")))
+        for _, index in flavors:
+            lines.append("IndexStyle[{}, {}];".format(index, c.flavor_style(index)))
         for entry in model.get("global_indices", []):
             index = c.global_indices[entry["id"]]
             lines.append("IndexRange[Index[{}]] = Range[{}];".format(index, entry["dimension"]))
@@ -1225,6 +1474,15 @@ class ModelWriter:
         lines.append("")
         lines.append(self._classes())
         return "\n".join(lines)
+
+    def _flavor_indices(self):
+        """[(number of flavors, flavor index)] of the fields with flavors, the
+        largest number first."""
+        counts = sorted({f["flavors"] for f in self.doc["model"]["fields"] if f["flavors"] > 1}, reverse=True)
+        out = {}
+        for n in counts:  # conventions with one index for all: its range is the largest
+            out.setdefault(self.conventions.flavor_index_of(n), n)
+        return [(n, index) for index, n in out.items()]
 
     def _class_indices(self, field):
         c = self.conventions
@@ -1234,7 +1492,7 @@ class ModelWriter:
             if kind.startswith("global:"):
                 out.append("Index[{}]".format(c.global_indices[kind[len("global:"):]]))
             elif kind == "flavor":
-                out.append("Index[{}]".format(c.flavor_index))
+                out.append("Index[{}]".format(c.flavor_index_of(field["flavors"])))
             else:
                 out.append("Index[{}]".format(self._index_name(reps_of[kind])))
         return out
@@ -1324,8 +1582,10 @@ class ModelWriter:
 
     def _couplings(self):
         c = self.conventions
-        couplings = [names["coupling"] for names in c.abelian.values()]
-        couplings += [names["coupling"] for names in c.groups.values()]
+        couplings = [names["coupling"] for factor, names in c.abelian.items()
+                     if factor not in c.global_factors]
+        couplings += [names["coupling"] for factor, names in c.groups.items()
+                      if factor not in c.global_factors]
         return couplings
 
     def _groups_beyond_sm(self):
@@ -1338,7 +1598,9 @@ class ModelWriter:
 
     # files
 
-    def fr_file(self):
+    def fr_file(self) -> str:
+        for problem in group_problems(self.doc):
+            raise NotImplementedError(problem)
         c = self.conventions
         parameters = self.gauge_declarations() + self.coefficient_declarations()
         header = [
@@ -1379,6 +1641,10 @@ class ModelWriter:
             ] + unitarity + [""]
             if c.base_model is not None:
                 raise ValueError("the spurions Omega need a generated skeleton")
+        if c.base_model is not None and c.global_factors:
+            raise ValueError("global symmetries ({}) on {}: the base model declares its groups as gauge "
+                             "groups; write it with a generated skeleton (base_model = None)"
+                             .format(", ".join(sorted(c.global_factors)), c.base_model))
         extra = self._groups_beyond_sm() if c.base_model is not None else []
         if extra:
             # on a base model this file declares no gauge group: a group beyond the SM's would be used undeclared
@@ -1397,8 +1663,8 @@ class ModelWriter:
         body.append(self.lagrangian())
         return "\n".join(header + body)
 
-    def operator_map(self):
-        document = from_document(self.doc)
+    def operator_map(self) -> dict[str, dict]:
+        document = Document.load(self.doc)
         out = {}
         from basisgen.printers import LatexPrinter, TextPrinter
 
@@ -1422,7 +1688,7 @@ class ModelWriter:
                     out[self.parameter(op) or op["id"]]["factor"] = exact(self.theory.factor(op))
         return out
 
-    def files(self):
+    def files(self) -> dict[str, str]:
         """{file name: text}: NAME.fr and NAME_operators.json (the operator
         behind each coefficient)."""
         operators = json.dumps(self.operator_map(), indent=1, ensure_ascii=False) + "\n"
@@ -1433,7 +1699,7 @@ def _document(source, hermiticity=True):
     """The document dict of a basis, a `Document` or a dict."""
     if hasattr(source, "to_document"):
         return source.to_document(hermiticity=hermiticity)
-    return from_document(source).doc
+    return Document.load(source).doc
 
 
 def _write(writer, directory):
@@ -1442,7 +1708,7 @@ def _write(writer, directory):
     out = {}
     for file_name, text in writer.files().items():
         path = directory / file_name
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         out[file_name] = path
     return out
 
@@ -1455,7 +1721,7 @@ def _with_counterterms(doc, counterterms):
     return add_counterterms(doc, _document(counterterms))
 
 
-def write_feynrules_model(source, directory, name, conventions=None, counterterms=None):
+def write_feynrules_model(source, directory, name, conventions=None, counterterms=None) -> dict[str, pathlib.Path]:
     """Write the plain FeynRules model `NAME.fr` of a document with a theory
     section (see `basisgen.theory`): the theory and nothing else.
     `counterterms`: a document of BMHV counterterms of the model, added to
@@ -1468,3 +1734,8 @@ def write_feynrules_model(source, directory, name, conventions=None, counterterm
     if callable(conventions):
         conventions = conventions(doc)
     return _write(ModelWriter(doc, name, conventions), directory)
+
+
+__all__ = [
+    "write_feynrules_model", "ModelWriter", "Conventions", "check_export_options",
+]

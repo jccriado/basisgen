@@ -22,10 +22,13 @@ dim GL(n_f)[lambda] independent flavor components.
 import dataclasses
 import functools
 import itertools
+import math
 
 from basisgen.explicit import Scheme
 from basisgen.coefficients import DomainMatrix, number_field, sparse_columns
 from basisgen.gauge_structures import GaugeSpace
+from basisgen.optional_sympy_import import sp
+from basisgen.radicals import RADICALS
 
 
 def integer_partitions(n, max_parts=None, max_part=None):
@@ -107,6 +110,55 @@ def structure_symmetrizer(shape):
         inverse_permutation(permutation): coefficient
         for permutation, coefficient in young_symmetrizer(shape).items()
     }
+
+
+# Above this number of terms, the symmetrizers act as products of factors
+# (`symmetrizer_factors`) instead of as sums over their permutations
+FACTORED_SYMMETRIZER_TERMS = 24
+
+
+def symmetrizer_terms(shape):
+    """The number of terms of `structure_symmetrizer(shape)`: the order of
+    its row group times that of its column group."""
+    columns = [sum(1 for length in shape if length > j) for j in range(shape[0])] if shape else []
+    return math.prod(math.factorial(length) for length in list(shape) + columns)
+
+
+def is_factored(shape):
+    """Whether the symmetrizer of `shape` acts through its factors."""
+    return symmetrizer_terms(shape) > FACTORED_SYMMETRIZER_TERMS
+
+
+@functools.lru_cache(maxsize=None)
+def symmetrizer_factors(shape):
+    """`structure_symmetrizer(shape)` as a product f_1 f_2 ... f_m in the
+    group algebra (f_m acts first), with each factor the identity plus or
+    minus transpositions, [[(permutation, coefficient)]]: the
+    antisymmetrizer of the columns times the symmetrizer of the rows
+    (e^ = sum sign(q) q^-1 p^-1 = (sum sign(q) q) (sum p)). The
+    (anti)symmetrizer of the places b_1 ... b_k is the product over m of
+    1 +- sum_{j < m} (b_j b_m), one factor per coset of the permutations of
+    b_1 ... b_m modulo those of b_1 ... b_{m-1}. There are O(n^2) terms
+    instead of the O(n!) of the sum."""
+    tableau = row_reading_tableau(shape)
+    size = sum(shape)
+    columns = [
+        [row[j] for row in tableau if j < len(row)] for j in range(len(tableau[0]))
+    ] if tableau else []
+
+    def factors(blocks, sign):
+        out = []
+        for block in blocks:
+            for m in range(1, len(block)):
+                factor = [(tuple(range(size)), 1)]
+                for j in range(m):
+                    transposition = list(range(size))
+                    transposition[block[j]], transposition[block[m]] = block[m], block[j]
+                    factor.append((tuple(transposition), sign))
+                out.append(factor)
+        return out
+
+    return tuple(factors(columns, -1) + factors(tableau, 1))
 
 
 def gl_dimension(shape, n):
@@ -191,13 +243,32 @@ class YoungProjectors:
         self.lorentz_images = lorentz_images
         self.gauge_space = gauge_space
         self._gauge_matrices = {}
+        self._all_permutations = False
         for group in groups:
-            for shape in integer_partitions(len(group)):
-                for permutation in young_symmetrizer(shape):
-                    self._gauge_matrix(group_permutation(n_positions, group, permutation))
-        self.domain = number_field(
-            [entry for matrix in self._gauge_matrices.values() for entry in matrix] + [1]
-        )
+            for k in range(len(group) - 1):
+                transposition = list(range(len(group)))
+                transposition[k], transposition[k + 1] = k + 1, k
+                self._gauge_matrix(group_permutation(n_positions, group, transposition))
+        self.domain = self.number_field()
+
+    def number_field(self, values=()):
+        """A field with the entries of the gauge action and the sympy
+        numbers `values`. The adjacent transpositions generate the action,
+        and Q, Q(i) and the radicals have the products of their entries;
+        for another field, the entries of every permutation are added (as
+        the field depends on the square roots that appear)."""
+        values = list(values) + [1]
+        domain = number_field(self._gauge_entries() + values)
+        if domain in (sp.QQ, sp.QQ_I, RADICALS) or self._all_permutations:
+            return domain
+        for group in self.groups:
+            for permutation in itertools.permutations(range(len(group))):
+                self._gauge_matrix(group_permutation(self.n_positions, group, permutation))
+        self._all_permutations = True
+        return number_field(self._gauge_entries() + values)
+
+    def _gauge_entries(self):
+        return [entry for matrix in self._gauge_matrices.values() for entry in matrix]
 
     @property
     def size(self):
@@ -212,9 +283,20 @@ class YoungProjectors:
         return self._gauge_matrices[key]
 
     def _symmetrizer(self, group, shape):
+        if not is_factored(shape):
+            return self._matrix(group, structure_symmetrizer(shape).items())
+        out = None
+        for factor in symmetrizer_factors(shape):
+            matrix = self._matrix(group, factor)
+            out = matrix if out is None else out * matrix
+        return out
+
+    def _matrix(self, group, terms):
+        """The matrix of sum c g, for the (permutation of the group's
+        places g, coefficient c) of `terms`."""
         domain = self.domain
         rows = {}
-        for permutation, coeff in structure_symmetrizer(shape).items():
+        for permutation, coeff in terms:
             full = group_permutation(self.n_positions, group, permutation)
             gauge = self._gauge_matrix(full)
             columns = sparse_columns(gauge)
@@ -287,10 +369,7 @@ class StatisticsReduction:
         from basisgen.invariants import StructureSpace
 
         if self.identical_groups:
-            domain = number_field(
-                [entry for matrix in self._projectors._gauge_matrices.values() for entry in matrix]
-                + list(values) + [1]
-            )
+            domain = self._projectors.number_field(values)
             gauge_space = self._projectors.gauge_space
         else:
             domain = number_field(list(values) + [1])

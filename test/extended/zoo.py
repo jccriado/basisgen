@@ -17,7 +17,7 @@ import warnings
 from fractions import Fraction
 
 from basisgen import algebra
-from basisgen.explicit_basis import green_basis
+from basisgen.serialization import simple_factors
 
 from test.extended.common import case
 from test.extended.fields import model as build_model
@@ -51,10 +51,10 @@ class Model:
 
     @functools.lru_cache(maxsize=None)
     def basis(self, dimension=None, **options):
-        """The Green's basis (cached), with the options of `green_basis`."""
+        """The Green's basis (cached), with the options of `EFT.green_basis`."""
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return green_basis(self.eft, dimension or self.dimension, **options)
+            return self.eft.green_basis(dimension or self.dimension, **options)
 
     @functools.lru_cache(maxsize=None)
     def document(self, dimension=None, hermiticity=True):
@@ -63,7 +63,7 @@ class Model:
             return self.basis(dimension).to_document(hermiticity=hermiticity)
 
     def contents(self, dimension=None):
-        """The neutral field contents [(Operator, number of derivatives)]
+        """The neutral field contents [(FieldContent, number of derivatives)]
         up to the dimension."""
         dimension = dimension or self.dimension
         out = []
@@ -202,6 +202,44 @@ MODELS = [
 
 BY_NAME = {model.name: model for model in MODELS}
 assert len(BY_NAME) == len(MODELS)
+
+
+def gauged(model):
+    """The model with a field strength for each factor that has none: the
+    gauge theory of its group, as the counterterms need (a factor with no
+    field strength is a global symmetry, with no counterterms). The added
+    field strengths are `Fg<n>` (the n-th simple factor) and `Fa<n>`
+    (abelian: the n-th abelian field strength is that of the n-th U(1))."""
+    factors = simple_factors(model.algebra)
+    ranks = [factor.rank for factor in factors]
+    n_charges = max((len(spec[3]) for spec in model.specs if len(spec) > 3), default=0)
+
+    def per_factor(labels):
+        values = [int(value) for value in labels.split()]
+        out, start = [], 0
+        for rank in ranks:
+            out.append(values[start:start + rank])
+            start += rank
+        return out
+
+    gauged_simple, n_abelian = set(), 0
+    for spec in model.specs:
+        if spec[1] == "X":
+            charged = [k for k, labels in enumerate(per_factor(spec[2])) if any(labels)]
+            gauged_simple.update(charged)
+            n_abelian += not charged
+    zero = [[0] * rank for rank in ranks]
+    added = []
+    for index, factor in enumerate(factors):
+        if index not in gauged_simple:
+            labels = [list(factor.highest_root.components) if k == index else row for k, row in enumerate(zero)]
+            added.append(("Fg%d" % (index + 1), "X", " ".join(str(v) for row in labels for v in row),
+                          (0,) * n_charges))
+    for k in range(n_abelian, n_charges):
+        added.append(("Fa%d" % (k + 1), "X", " ".join("0" for row in zero for _ in row), (0,) * n_charges))
+    if not added:
+        return model
+    return Model(model.name, model.group, list(model.specs) + added, model.dimension, model.quick, model.note)
 
 
 def model_cases(select=lambda model: True, quick=None):

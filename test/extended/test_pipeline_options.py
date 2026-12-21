@@ -10,7 +10,7 @@ import warnings
 import pytest
 
 from basisgen.explicit import Gamma5Scheme, Scheme, slot_lists
-from basisgen.explicit_basis import ExplicitBasis, green_basis
+from basisgen.explicit_basis import ExplicitBasis
 from basisgen.lorentz_structures import EpsilonPolicy
 from basisgen.serialization import invariance_errors, validate
 
@@ -46,10 +46,10 @@ def parameters(basis):
     components with), the number of operators."""
     if not basis.options["reduce_statistics"] and not basis.options["ibp"]:
         with pytest.raises(ValueError, match="statistics"):
-            basis.count_parameters()
-        return {(str(operator), n): count for (operator, n), count in basis.counts().items()}
+            basis.count(flavors=True)
+        return {(str(operator), n): count for (operator, n), count in basis.count(by_class=True).items()}
     return {
-        (str(operator), n): sum(item.count_parameters() for item in items)
+        (str(operator), n): sum(item.count(flavors=True) for item in items)
         for (operator, n), items in basis.items()
     }
 
@@ -71,7 +71,7 @@ class TestOptions:
                              ibp=ibp, reduce_statistics=reduce_statistics)
             assert isinstance(basis, ExplicitBasis) and basis.count() > 0
             assert basis.options["scheme"] == scheme and basis.options["ibp"] == ibp
-            assert sum(basis.counts().values()) == basis.count() <= sum(parameters(basis).values())
+            assert sum(basis.count(by_class=True).values()) == basis.count() <= sum(parameters(basis).values())
             assert basis.to_text() and basis.to_latex()
             results[label, policy, max_epsilons] = parameters(basis)
             if (policy, max_epsilons) in ((EpsilonPolicy.MATCHMAKER, 1), (EpsilonPolicy.NEVER, 0)):
@@ -105,8 +105,8 @@ class TestOptions:
             assert results["NDR eta=+1", policy, max_epsilons] == ndr
             other = results["BMHV eta=+1", policy, max_epsilons]
             assert set(other) == set(bmhv)
-            assert {key: n for key, n in other.items() if ")^" not in key[0]} == {
-                key: n for key, n in bmhv.items() if ")^" not in key[0]}
+            assert {key: n for key, n in other.items() if "^" not in key[0]} == {
+                key: n for key, n in bmhv.items() if "^" not in key[0]}
 
     def test_ibp_and_statistics_reduce(self, name, dimension):
         plain = parameters(generate(name, dimension, ibp=False, reduce_statistics=False))
@@ -167,7 +167,7 @@ class TestOptions:
     def test_green_basis_defaults(self, name, dimension):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            green = green_basis(BY_NAME[name].eft, dimension)
+            green = BY_NAME[name].eft.green_basis(dimension)
         explicit = generate(name, dimension, ibp=True, epsilon_policy=EpsilonPolicy.MATCHMAKER)
         assert parameters(green) == parameters(explicit)
         assert green.options["epsilon_policy"] == EpsilonPolicy.MATCHMAKER

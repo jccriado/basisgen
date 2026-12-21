@@ -72,5 +72,35 @@ class TestIrrepBasisLabel(unittest.TestCase):
         self.assertEqual({label: 1}[saved], 1)
 
 
+class TestCoefficientArguments(unittest.TestCase):
+    """Bases by name, the checks of the arguments and the trivial irrep."""
+
+    def test_bases_by_name(self):
+        for irrep in [bg.irrep("SU3", "1 0"), bg.irrep("SU2", "1"), bg.irrep("SU3", "1 1")]:
+            with self.subTest(str(irrep)):
+                by_member = bg.singlet_coefficients([irrep, irrep], [bg.standard, bg.dual])
+                self.assertTrue(by_member)
+                for names in [["standard", "dual"], ["standard", "conjugate"]]:
+                    self.assertEqual(bg.singlet_coefficients([irrep, irrep], names), by_member)
+
+    def test_arguments_are_checked(self):
+        doublet, triplet = bg.irrep("SU2", "1"), bg.irrep("SU3", "1 0")
+        with self.assertRaisesRegex(ValueError, "one 'standard' or 'dual' per irrep"):
+            bg.singlet_coefficients([doublet, doublet], ["standard"])
+        with self.assertRaisesRegex(ValueError, "one 'standard' or 'dual' per irrep"):
+            bg.singlet_coefficients([doublet, doublet], "dual")
+        with self.assertRaisesRegex(ValueError, "unknown basis 'foo'"):
+            bg.singlet_coefficients([doublet, doublet], ["standard", "foo"])
+        with self.assertRaisesRegex(ValueError, "of one algebra"):
+            bg.singlet_coefficients([doublet, triplet])
+        with self.assertRaisesRegex(TypeError, "irreps"):
+            bg.singlet_coefficients([doublet, "x"])
+        with self.assertRaisesRegex(TypeError, "a list of irreps"):
+            bg.singlet_coefficients(doublet)
+
+    def test_matrices_of_the_trivial_irrep(self):
+        self.assertEqual(bg.irrep("", "").matrices(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

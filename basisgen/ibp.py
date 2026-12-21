@@ -30,6 +30,11 @@ permutation matrices of the transpositions only, not of the whole group.
 Both ways keep the same representatives.
 """
 
+from __future__ import annotations
+
+import copy
+import copyreg
+
 from basisgen.coefficients import DomainMatrix, converter, number_field, sparse_columns
 from basisgen.optional_sympy_import import sp
 from basisgen.radicals import RADICALS
@@ -46,6 +51,26 @@ from basisgen.statistics_reduction import (
     number_of_flavors_of,
     shape_choices,
 )
+
+
+def _reduce_gaussian(element):
+    return type(element), (element.x, element.y)
+
+
+def _register_gaussian_pickling():
+    """Make SymPy's Gaussian rationals and integers (in the relations of a
+    reduction) picklable and deep-copyable, so that bases are: their
+    `__new__` needs the real and imaginary parts, which the default
+    reduction does not pass."""
+    try:
+        from sympy.polys.domains.gaussiandomains import GaussianInteger, GaussianRational
+    except ImportError:
+        return
+    for cls in (GaussianInteger, GaussianRational):
+        copyreg.pickle(cls, _reduce_gaussian)
+
+
+_register_gaussian_pickling()
 
 
 def _preference(distribution, fields):
@@ -304,10 +329,25 @@ class ContentReduction:
         self.relations = self._bianchi_identities()
         if n_derivatives:
             self.relations += self._total_derivatives(n_derivatives, options)
+        # numbers in the relations other than rationals (`with_relations`)
+        self.relation_numbers = ()
         self._gauge_space = None
         self._quotients = {}
         self._gauge_entries = {}  # shapes -> (entries of their gauge matrices, their field)
         self._reduced_relations = None
+
+    def with_relations(self, relations, numbers=()):
+        """A copy with more Lorentz relations, {basis index: number}, whose
+        numbers are rationals and `numbers` (e.g. the Gaussian rationals of
+        the 4D relations, `numbers` = [I]). The relations must span a
+        subspace invariant under the permutations of identical fields."""
+        out = copy.copy(self)
+        out.relations = self.relations + list(relations)
+        out.relation_numbers = tuple(self.relation_numbers) + tuple(numbers)
+        out._quotients = {}
+        out._gauge_entries = {}
+        out._reduced_relations = None
+        return out
 
     def _differentiated(self, distribution):
         def slot_list(position):
@@ -357,31 +397,43 @@ class ContentReduction:
         """A basis of R_L, as {basis index: domain element}."""
         if not self.relations:
             return []
+        base = self._relations_domain()
         if self._reduced_relations is None:
-            # the relations are integer: reduced once, over Q
-            QQ = sp.QQ
+            # the relations are integer (or in `base`): reduced once, with
+            # the columns reversed as in `Quotient` (pivots on the last
+            # structures, which the relations give in terms of the
+            # preferred ones: much less fill-in, and the same span)
+            last = len(self.basis) - 1
             rows = {
-                r: {column: QQ(value) for column, value in relation.items()}
+                r: {last - column: base.convert(value) for column, value in relation.items()}
                 for r, relation in enumerate(self.relations)
             }
             reduced, pivots = _gauss_jordan(
-                DomainMatrix(rows, (len(self.relations), len(self.basis)), QQ)
+                DomainMatrix(rows, (len(self.relations), len(self.basis)), base)
             )
             reduced = reduced.to_sparse().rep
-            self._reduced_relations = [reduced[r] for r in range(len(pivots))]
-        if domain == sp.QQ:
+            self._reduced_relations = [
+                {last - column: value for column, value in reduced[r].items()}
+                for r in range(len(pivots))
+            ]
+        if domain == base:
             return self._reduced_relations
         cache = {}
 
         def convert(value):
             if value not in cache:
-                cache[value] = domain.convert_from(value, sp.QQ)
+                cache[value] = domain.convert_from(value, base)
             return cache[value]
 
         return [
             {column: convert(value) for column, value in relation.items()}
             for relation in self._reduced_relations
         ]
+
+    def _relations_domain(self):
+        """The field of the numbers of the relations (Q without
+        `relation_numbers`)."""
+        return number_field(list(self.relation_numbers) + [1])
 
     def _relations_matrix(self, domain):
         """Basis of R = R_L x V_G as the columns of a sparse matrix."""
@@ -434,6 +486,7 @@ class ContentReduction:
         if key not in self._gauge_entries:
             gauge = self._gauge_transpositions(transpositions)
             entries = {entry for _, _, matrix in gauge for entry in matrix.todok().values()}
+            entries.update(self.relation_numbers)
             self._gauge_entries[key] = entries, number_field(list(entries) + [1])
         entries, domain = self._gauge_entries[key]
         if not values:
@@ -508,13 +561,16 @@ class ContentReduction:
         """YoungProjectors on V (None without identical fields)."""
         if not self.groups:
             return None
-        return YoungProjectors(
+        out = YoungProjectors(
             len(self.fields),
             self.groups,
             len(self.basis),
             self.lorentz_images,
             self.gauge_space(),
         )
+        if self.relation_numbers:
+            out.domain = out.number_field(self.relation_numbers)
+        return out
 
     def _projected_kept(self, shapes, projectors):
         """The representatives of `shapes`, with the Young projectors."""
@@ -534,10 +590,7 @@ class ContentReduction:
         projectors = None
         if mixed:
             projectors = self.projectors()
-            domain = number_field(
-                [entry for matrix in projectors._gauge_matrices.values() for entry in matrix]
-                + list(values) + [1]
-            )
+            domain = projectors.number_field(list(values) + list(self.relation_numbers))
             projectors.domain = domain
             relations = self._relations_matrix(domain)
         else:

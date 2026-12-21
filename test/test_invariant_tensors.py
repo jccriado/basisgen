@@ -3,7 +3,7 @@ import random
 import unittest
 
 import basisgen as bg
-from basisgen import smeft
+from basisgen import standard_model as sm
 from basisgen.explicit import SlotList
 from basisgen.explicit_basis import slot_list_operators
 from basisgen.gauge_structures import gauge_structures
@@ -18,9 +18,9 @@ from basisgen.invariant_tensors import (
 from basisgen.optional_sympy_import import sp
 from basisgen.printers import LatexPrinter, TextPrinter, operator_expression
 
-phi, phic, B, W, G = smeft.phi, smeft.phic, smeft.B, smeft.W, smeft.G
-l, lc, q, qc = smeft.L(), smeft.Lc(), smeft.Q(), smeft.Qc()
-u, uc, d, e, ec = smeft.u(), smeft.uc(), smeft.d(), smeft.e(), smeft.ec()
+phi, phic, B, W, G = sm.phi, sm.phic, sm.B, sm.W, sm.G
+l, lc, q, qc = sm.L(1), sm.Lc(1), sm.Q(1), sm.Qc(1)
+u, uc, d, e, ec = sm.u(1), sm.uc(1), sm.d(1), sm.e(1), sm.ec(1)
 
 CASES = {
     "H4": [phi, phi, phic, phic],
@@ -228,8 +228,8 @@ class TestPrinters(unittest.TestCase):
         texts = self.operators([W, W, W], LatexPrinter())
         self.assertEqual(
             texts[0],
-            "{W^{I}_{p}}{}_{\\mu \\nu} {W^{J}_{r}}{}^{\\mu}{}_{\\rho} "
-            "{W^{K}_{s}}{}^{\\nu \\rho} \\epsilon^{IJK}",
+            "W^{I}_{p}{}_{\\mu \\nu} W^{J}_{r}{}^{\\mu}{}_{\\rho} "
+            "W^{K}_{s}{}^{\\nu \\rho} \\epsilon^{IJK}",
         )
 
 

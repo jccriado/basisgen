@@ -13,7 +13,7 @@ from collections import Counter
 
 import pytest
 
-from basisgen import EFT, Operator
+from basisgen import EFT, FieldContent
 
 from . import pipeline
 from .common import EXTENDED
@@ -45,7 +45,7 @@ CASES = model_cases(_has_v1_counterpart)
 class TestInvariants:
     def test_totals(self, model):
         """`EFT.invariants` is the sum over the neutral contents of
-        `Operator.invariants`, and only has non-zero counts."""
+        `FieldContent.invariants`, and only has non-zero counts."""
         theory = v1_eft(model)
         invariants = theory.invariants(model.dimension)
         total = 0
@@ -60,7 +60,7 @@ class TestInvariants:
                 operator.dimension + n <= model.dimension for n in expected
             )
             total += sum(expected.values())
-        assert invariants.count() == total
+        assert invariants.count(flavors=True) == total
 
     def test_equations_of_motion_remove_operators(self, model):
         theory = v1_eft(model)
@@ -85,7 +85,7 @@ class TestInvariants:
             for n, count in counts.items():
                 assert operator.dimension + n == model.dimension
                 assert everything.invariants[operator][n] == count
-        assert highest.count() + lower.count() == everything.count()
+        assert highest.count(flavors=True) + lower.count(flavors=True) == everything.count(flavors=True)
 
     def test_conjugate_contents(self, model):
         """A content and its conjugate have the same counts."""
@@ -112,7 +112,7 @@ class TestInvariants:
     def test_text(self, model):
         theory = v1_eft(model)
         invariants = theory.invariants(model.dimension)
-        lines = str(invariants).splitlines() if invariants.count() else []
+        lines = str(invariants).splitlines() if invariants.count(flavors=True) else []
         entries = [
             (operator, n, count)
             for operator, counts in invariants.invariants.items()
@@ -135,7 +135,7 @@ class TestInvariants:
         }
         text = invariants.show_by_classes(classes)
         lines = text.splitlines() if text else []
-        assert sum(int(line.rsplit(": ", 1)[1]) for line in lines) == invariants.count()
+        assert sum(int(line.rsplit(": ", 1)[1]) for line in lines) == invariants.count(flavors=True)
         assert len(lines) <= len(str(invariants).splitlines())
 
     @EXTENDED
@@ -194,7 +194,7 @@ class TestFlavors:
                     copies.append(one.conjugate)
         first = EFT(model.algebra, with_flavors).invariants(dimension, use_eom=False)
         second = EFT(model.algebra, copies).invariants(dimension, use_eom=False)
-        assert first.count() == second.count() > 0
+        assert first.count(flavors=True) == second.count(flavors=True) > 0
 
 
 class TestOperators:
@@ -206,9 +206,9 @@ class TestOperators:
         phi = next(field for field in self.theory().fields if field.name == "phi")
         conjugate = phi.conjugate
         product = phi * conjugate
-        assert isinstance(product, Operator)
-        assert product == Operator(Counter({phi: 1, conjugate: 1}))
-        assert (phi ** 2) * (conjugate ** 2) == Operator(Counter({phi: 2, conjugate: 2}))
+        assert isinstance(product, FieldContent)
+        assert product == FieldContent(Counter({phi: 1, conjugate: 1}))
+        assert (phi ** 2) * (conjugate ** 2) == FieldContent(Counter({phi: 2, conjugate: 2}))
         assert product.is_neutral and not (phi ** 2).is_neutral
         assert product.dimension == 2
 

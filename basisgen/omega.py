@@ -1,7 +1,7 @@
 """The spurion basis written with the spurions Omega.
 
-`counterterms.spurion_basis` writes the BMHV counterterms at generic Omega
-with spurion gauge fields A^(i) = (i/g) (D g_i) g_i^-1, Omega_i = R_i(g_i).
+`counterterms.counterterm_basis` with `spurions=True` writes the BMHV
+counterterms at generic Omega with spurion gauge fields A^(i) = (i/g) (D g_i) g_i^-1, Omega_i = R_i(g_i).
 `omega_document` rewrites a document of it in terms of the spurions
 themselves: each Omega_i is a complex scalar field of dimension 0, with
 the gauge indices of the field i on the left (document id `Omega<i>`,
@@ -329,8 +329,8 @@ OMEGA_DEFINITION_GENERIC = (
 
 
 def omega_document(doc, unitary=True):
-    """The document of a spurion basis (`counterterms.spurion_basis`)
-    written with the spurions Omega_i instead of the spurion gauge fields
+    """The document of a spurion basis (`counterterms.counterterm_basis`
+    with `spurions=True`) written with the spurions Omega_i instead of the spurion gauge fields
     (see the module docstring): the same operators, coefficients and ids,
     written for a unitary Omega_i (with M = (D Omega_i) Omega_i^dagger) or,
     with `unitary=False`, for an unconstrained one (with its anti-hermitian
@@ -338,7 +338,9 @@ def omega_document(doc, unitary=True):
     The spurion gauge fields are replaced by the fields `Omega<field>` and
     the global index types `H_<field>`; the operators get their `couplings`
     (1/g per spurion gauge field) and the counterterm record a `form`
-    "omega", `unitary` and the `omegas`."""
+    "omega", `unitary` and the `omegas`. Classes of different spurion gauge
+    fields with the same content in Omega are one class, with their
+    operators in order."""
     record = doc.get("options", {}).get("counterterms") or {}
     if record.get("kind") != "bmhv_spurion_counterterms":
         raise ValueError("not a spurion basis document (options.counterterms.kind)")
@@ -375,7 +377,10 @@ def omega_document(doc, unitary=True):
         name: spurions[field["spurion"]].projection(field) for name, field in gauge_fields.items()
     }
 
-    classes = []
+    # several classes of spurion gauge fields (A^(i) D^k) can have the same
+    # content in Omega (Omega_i^n Omega_i^dagger^n D^m): they are merged, in
+    # the place of the first, with their operators in order
+    classes, merged = [], {}
     for cls in doc["classes"]:
         if not any(item["field"] in gauge_fields for item in cls["content"]):
             classes.append(cls)
@@ -384,7 +389,17 @@ def omega_document(doc, unitary=True):
             _operator(op, gauge_fields, spurions, projections, unitary) for op in cls["operators"]
         ]
         content, n_derivatives = _content(operators[0])
-        classes.append(dict(cls, content=content, n_derivatives=n_derivatives, operators=operators))
+        key = (
+            tuple(sorted(
+                (item["field"], item["conjugate"], item["multiplicity"]) for item in content
+            )),
+            n_derivatives,
+        )
+        if key in merged:
+            merged[key]["operators"] += operators
+            continue
+        merged[key] = dict(cls, content=content, n_derivatives=n_derivatives, operators=operators)
+        classes.append(merged[key])
 
     model = dict(
         doc["model"],

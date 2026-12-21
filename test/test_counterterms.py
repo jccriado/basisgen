@@ -9,13 +9,15 @@ import unittest
 from fractions import Fraction
 from unittest import mock
 
-from basisgen import EFT, Field, algebra, fermion, irrep, smeft
+from basisgen import EFT, Field, algebra, fermion, irrep
+from basisgen import standard_model as sm
 from basisgen import feynrules
 from basisgen.algebras import SemisimpleAlgebra
 from basisgen.counterterms import (
     add_counterterms,
     counterterm_basis,
     formal_gauge_fields,
+    gauged_factors,
     has_gauge_field,
 )
 from basisgen.explicit import Scheme
@@ -90,7 +92,7 @@ class TestFormalGaugeFields(unittest.TestCase):
         self.assertEqual(fields[0].internal_irrep, irrep("SU2", "2"))
 
     def test_standard_model(self):
-        fields, record = formal_gauge_fields(smeft.smeft())
+        fields, record = formal_gauge_fields(sm.smeft(1))
         self.assertEqual([field.name for field in fields], ["G", "W", "B"])
         self.assertEqual([entry["factor"] for entry in record], ["SU3", "SU2", "U1"])
 
@@ -102,17 +104,45 @@ class TestFormalGaugeFields(unittest.TestCase):
         fields, _ = formal_gauge_fields(eft, [chi])
         self.assertEqual([field.name for field in fields], ["W"])
         basis = counterterm_basis(eft, 2, spurion_fields=[chi])
-        self.assertEqual(counts(basis), {("(W)^2", 0): 1})
+        self.assertEqual(counts(basis), {("W_μ^2", 0): 1})
 
     def test_no_simple_factor(self):
         """A U(1) gauge group alone (trivial semisimple part)."""
         trivial = SemisimpleAlgebra([])
         singlet = Irrep(trivial, Weight([]))
         psi = Field("psi", None, singlet, [1], fermion, Fraction(3, 2), lorentz=spinor_type("L"))
-        eft = EFT(trivial, [psi, psi.conjugate])
+        A = Field.strength_tensor("A", singlet, [0])
+        eft = EFT(trivial, [psi, psi.conjugate, A])
         fields, record = formal_gauge_fields(eft)
-        self.assertEqual(record, [{"name": "U1", "factor": "U1"}])
-        self.assertEqual(counts(counterterm_basis(eft, 2)), {("(U1)^2", 0): 1})
+        self.assertEqual(record, [{"name": "A", "factor": "U1"}])
+        self.assertEqual(counts(counterterm_basis(eft, 2)), {("A_μ^2", 0): 1})
+
+    def test_global_factors(self):
+        """A factor with no field strength is a global symmetry: no formal
+        gauge field; with no gauge factor, no counterterms."""
+        trivial = SemisimpleAlgebra([])
+        singlet = Irrep(trivial, Weight([]))
+        psi = Field("psi", None, singlet, [1], fermion, Fraction(3, 2), lorentz=spinor_type("L"))
+        eft = EFT(trivial, [psi, psi.conjugate])
+        self.assertEqual(gauged_factors(eft), (set(), set()))
+        self.assertEqual(formal_gauge_fields(eft), ([], []))
+        self.assertEqual(counterterm_basis(eft, 4).count(), 0)
+        # SU(2)_L global, SU(2)_R x U(1) gauged: the counterterms of WR and B only
+        G = algebra("SU2 x SU2")
+        l = Field("l", None, irrep(G, "1 0"), [-half], fermion, Fraction(3, 2), lorentz=spinor_type("L"))
+        q = Field("q", None, irrep(G, "0 1"), [Fraction(1, 6)], fermion, Fraction(3, 2), lorentz=spinor_type("R"))
+        WL = Field.strength_tensor("WL", irrep(G, "2 0"), [0])
+        WR = Field.strength_tensor("WR", irrep(G, "0 2"), [0])
+        B = Field.strength_tensor("B", irrep(G, "0 0"), [0])
+        light = [l, l.conjugate, q, q.conjugate]
+        mixed, full = EFT(G, light + [WR, B]), EFT(G, light + [WL, WR, B])
+        self.assertEqual(gauged_factors(mixed), ({1}, {0}))
+        self.assertEqual([field.name for field in formal_gauge_fields(mixed)[0]], ["WR", "B"])
+        self.assertEqual([field.name for field in formal_gauge_fields(full)[0]], ["WL", "WR", "B"])
+        without = {key: n for key, n in counts(counterterm_basis(full, 4)).items() if "WL" not in key[0]}
+        self.assertEqual(counts(counterterm_basis(mixed, 4)), without)
+        self.assertEqual(counterterm_basis(mixed, 4).to_document()["model"]["gauge"]["factors"][0],
+                         {"id": "SU2", "algebra": "A1", "global": True})
 
     def test_abelian_combinations(self):
         """Two U(1)s and spurion fields with charges (1, 1) only: one
@@ -120,16 +150,22 @@ class TestFormalGaugeFields(unittest.TestCase):
         su2 = algebra("SU2")
         psi = Field("psi", None, irrep("SU2", "1"), [1, 1], fermion, Fraction(3, 2), lorentz=spinor_type("L"))
         chi = Field("chi", None, irrep("SU2", "0"), [2, 2], fermion, Fraction(3, 2), lorentz=spinor_type("R"))
-        eft = EFT(su2, [psi, psi.conjugate, chi, chi.conjugate])
+        strengths = [Field.strength_tensor(name, irrep("SU2", labels), [0, 0])
+                     for name, labels in [("W", "2"), ("B1", "0"), ("B2", "0")]]
+        eft = EFT(su2, [psi, psi.conjugate, chi, chi.conjugate] + strengths)
         fields, record = formal_gauge_fields(eft)
-        self.assertEqual([field.name for field in fields], ["SU2", "U1c1"])
+        self.assertEqual([field.name for field in fields], ["W", "U1c1"])
         self.assertEqual(
             record[1], {"name": "U1c1", "factor": None, "abelian_combination": {"U1_1": "1", "U1_2": "1"}}
         )
-        # independent charges: one field per U(1), named after the factor
+        # independent charges: one field per U(1), named after its field strength
         psi2 = Field("psi2", None, irrep("SU2", "0"), [1, 0], fermion, Fraction(3, 2), lorentz=spinor_type("L"))
         eft = EFT(su2, eft.fields + [psi2, psi2.conjugate])
-        self.assertEqual([field.name for field in formal_gauge_fields(eft)[0]], ["SU2", "U1_1", "U1_2"])
+        self.assertEqual([field.name for field in formal_gauge_fields(eft)[0]], ["W", "B1", "B2"])
+        # the second U(1) global (one abelian field strength): the charges under the first only
+        eft = EFT(su2, [psi, psi.conjugate, chi, chi.conjugate] + strengths[:2])
+        self.assertEqual(formal_gauge_fields(eft)[1], [{"name": "W", "factor": "SU2"},
+                                                       {"name": "B1", "factor": "U1_1"}])
 
 
 class TestCounts(unittest.TestCase):
@@ -151,30 +187,35 @@ class TestCounts(unittest.TestCase):
         self.assertEqual(
             counts(basis),
             {
-                ("(B)^2", 0): 1, ("(B)^2", 2): 1, ("(B)^3", 1): 1, ("(B)^4", 0): 1,
-                ("(W)^2", 0): 1, ("(W)^2", 2): 1, ("(W)^2 B", 1): 2, ("(W)^2 (B)^2", 0): 2,
-                ("(W)^3 B", 0): 1, ("(W)^4", 0): 2,
-                ("W W B", 0): 2,  # W^I_mu nu W^I mu B^nu, and with epsilon
-                ("W (W)^2", 0): 2,  # eps^IJK W^I_mu nu W^J mu W^K nu, and with epsilon
-                ("H H* B", 1): 2, ("H H* (B)^2", 0): 1, ("H H* W", 1): 2,
-                ("H H* W B", 0): 1, ("H H* (W)^2", 0): 1,
-                ("psi psi* B", 0): 1, ("psi psi* W", 0): 1,
+                ("B_μ^2", 0): 1, ("B_μ^2", 2): 1, ("B_μ^3", 1): 1, ("B_μ^4", 0): 1,
+                ("W_μ^2", 0): 1, ("W_μ^2", 2): 1, ("W_μ^2 B_μ", 1): 2, ("W_μ^2 B_μ^2", 0): 2,
+                ("W_μ^3 B_μ", 0): 1, ("W_μ^4", 0): 2,
+                # with the field strength W: W^I_mu nu W^I mu B^nu, and with epsilon
+                ("W W_μ B_μ", 0): 2,
+                # eps^IJK W^I_mu nu W^J mu W^K nu; with epsilon^mu nu rho sigma it is
+                # a total derivative (`counterterms.chern_simons_relations`)
+                ("W W_μ^2", 0): 1,
+                ("H H* B_μ", 1): 2, ("H H* B_μ^2", 0): 1, ("H H* W_μ", 1): 2,
+                ("H H* W_μ B_μ", 0): 1, ("H H* W_μ^2", 0): 1,
+                ("psi psi* B_μ", 0): 1, ("psi psi* W_μ", 0): 1,
             },
         )
         texts = basis.to_text()
         for expected in [
             "W[A]_μ W[A]^μ",
-            "D^(μ W[A]_μ) D^(ν W[A]_ν)",
+            "D^μ W[A]_μ D^ν W[A]_ν",
             "W[A]_μ W[A]^μ W[B]_ν W[B]^ν",
             "W[A]_μ W[B]^μ W[A]_ν W[B]^ν",
             "H[a] D_μ H*[b] W[A]^μ (σ^A)_ba",
-            "(psi\u0304[b] γ^μ P_L psi[a]) W[A]_μ (σ^A)_ba",
+            "(p\u0304s\u0304i\u0304[b] γ^μ P_L psi[a]) W[A]_μ (σ^A)_ba",
         ]:
             self.assertIn(expected, texts)
 
     def test_standard_model_dimension_four(self):
-        basis = counterterm_basis(smeft.smeft(), 4)
-        self.assertEqual(basis.count(), 53)
+        """53 operators, but for the total derivatives eps f F A A of SU(3)
+        and SU(2) (`counterterms.chern_simons_relations`)."""
+        basis = counterterm_basis(sm.smeft(1), 4)
+        self.assertEqual(basis.count(), 51)
 
 
 class TestDocument(unittest.TestCase):
@@ -216,8 +257,8 @@ class TestDocument(unittest.TestCase):
             for op in cls["operators"]
         }
         self.assertEqual(set(texts.values()), {"self"})
-        self.assertIn("I H[a] D_μ H*[a] B^μ - I D_μ H[a] H*[a] B^μ", texts)
-        self.assertIn("D^(μ B_μ) D^(ν B_ν)", texts)
+        self.assertIn("i H[a] D_μ H*[a] B^μ - i D_μ H[a] H*[a] B^μ", texts)
+        self.assertIn("D^μ B_μ D^ν B_ν", texts)
 
     def test_slots(self):
         """A gauge-field slot: one index and the derivatives, all symmetric."""
@@ -267,7 +308,7 @@ class TestWriters(unittest.TestCase):
             if op["coefficient"]["name"] == "psipsibarB_muD1_1"
         ]
         self.assertEqual(texts, [
-            "1/2 ((D_μ psi\u0304) γ^μν P_L psi) B_ν - 1/2 (psi\u0304 γ^μν P_L D_μ psi) B_ν"
+            "1/2 ((D_μ p\u0304s\u0304i\u0304) γ^μν P_L psi) B_ν - 1/2 (p\u0304s\u0304i\u0304 γ^μν P_L D_μ psi) B_ν"
         ])
         with self.assertRaises(ValueError):  # twice
             add_counterterms(merged, counterterms)
@@ -339,21 +380,22 @@ class TestWriters(unittest.TestCase):
     def test_abelian_combination(self):
         """B_1 + B_2 (charges (1, 1)): g_1 B_1 + g_2 B_2."""
         psi = Field("psi", None, irrep("SU2", "0"), [1, 1], fermion, Fraction(3, 2), lorentz=spinor_type("L"))
-        eft = EFT(algebra("SU2"), [psi, psi.conjugate])
+        B1, B2 = (Field.strength_tensor(name, irrep("SU2", "0"), [0, 0]) for name in ("B1", "B2"))
+        eft = EFT(algebra("SU2"), [psi, psi.conjugate, B1, B2])
         doc = counterterm_basis(eft, 2).to_document()
         conventions = Conventions.generic(doc)
         self.assertEqual(conventions.gauge_fields, {"U1c1_mu": [("U1_1", "1"), ("U1_2", "1")]})
         (op,) = [op for cls in doc["classes"] for op in cls["operators"]]
         self.assertEqual(
             TermWriter(doc, conventions).operator(op, _Symbols(), factor=""),
-            "(gU11*VU11[mu1] + gU12*VU12[mu1])*(gU11*VU11[mu1] + gU12*VU12[mu1])",
+            "(gU11*B1[mu1] + gU12*B2[mu1])*(gU11*B1[mu1] + gU12*B2[mu1])",
         )
 
 
 # Formal gauge fields of the SM
-Ga, Wa, Ba = formal_gauge_fields(smeft.smeft())[0]
-phi, phic, W = smeft.phi, smeft.phic, smeft.W
-l, lc, ec = smeft.L(), smeft.Lc(), smeft.ec()
+Ga, Wa, Ba = formal_gauge_fields(sm.smeft(1))[0]
+phi, phic, W = sm.phi, sm.phic, sm.W
+l, lc, ec = sm.L(1), sm.Lc(1), sm.ec(1)
 
 
 class TestOracle(unittest.TestCase):
@@ -391,7 +433,10 @@ class TestOracle(unittest.TestCase):
         (lc**2 * phi**2, 1, 2, 0, 0),
         (lc**2 * phi**2, 0, 1, 1, 1),
         # eps^mu nu rho sigma eps^IJK W^I_mu nu W^J_rho W^K_sigma is the
-        # divergence of the Chern-Simons-like current eps W W W
+        # divergence of the Chern-Simons-like current eps W W W, which the
+        # IBP of the content does not see (its divergence is in W, another
+        # content): `counterterm_basis` removes it
+        # (`counterterms.chern_simons_relations`; ("W W_μ^2", 0): 1 above)
         (W * Wa**2, 0, 2, 2, 1),
         # D_mu W^mu nu W_nu = -W^2/2 + total derivative: gauge invariant
         (W * Wa, 1, 0, 0, 0),
@@ -452,10 +497,10 @@ SUPPLEMENTAL = [
 ]
 
 SUPPLEMENTAL_FIELDS = {
-    "q": smeft.Q(), "qc": smeft.Qc(), "u": smeft.u(), "uc": smeft.uc(),
-    "d": smeft.d(), "dc": smeft.dc(), "l": l, "lc": lc, "e": smeft.e(), "ec": ec,
+    "q": sm.Q(1), "qc": sm.Qc(1), "u": sm.u(1), "uc": sm.uc(1),
+    "d": sm.d(1), "dc": sm.dc(1), "l": l, "lc": lc, "e": sm.e(1), "ec": ec,
     "H": phi, "Hc": phic, "AB": Ba, "AW": Wa, "AG": Ga,
-    "FB": smeft.B, "FW": W, "FG": smeft.G,
+    "FB": sm.B, "FW": W, "FG": sm.G,
 }
 
 

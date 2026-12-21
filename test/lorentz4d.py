@@ -1,7 +1,8 @@
 """4D numerical oracle for Lorentz structures (test-only, needs numpy).
 
-Structures are evaluated in 4D on random slot tensors with the right
-symmetries; the rank of the evaluations is the number of independent
+Structures are evaluated in 4D (with the evaluator of
+`basisgen.four_dimensions`) on random floating-point slot tensors with the
+right symmetries; the rank of the evaluations is the number of independent
 4D (physical) structures. It must equal the v1 count of Lorentz singlets
 of the same slots, taken as distinguishable.
 """
@@ -11,25 +12,19 @@ from collections import Counter
 
 import numpy as np
 
-from basisgen.clifford import PairingKind
-from basisgen.eft import Field, Operator
+from basisgen import four_dimensions
+from basisgen.eft import Field, FieldContent
 from basisgen.explicit import Scheme
 from basisgen.explicit_basis import slot_list_operators
 from basisgen.ibp import ContentReduction
 from basisgen.optional_sympy_import import sp
 from basisgen.statistics_reduction import StatisticsReduction
-from basisgen.lorentz import Chirality, R_tensor, lorentz_algebra, vector
-from basisgen.lorentz_structures import (
-    EPSILON_KEY,
-    bilinear_key,
-    derivatives_key,
-    slot_axes,
-)
-from basisgen.representations import Irrep, IrrepCounter
-from basisgen.statistics import Statistics
-from basisgen.weights import Weight
+from basisgen.four_dimensions import Dirac, lorentz_singlets, slot_tensor, symmetrized
 
-METRIC = np.diag([1.0, -1.0, -1.0, -1.0]).astype(complex)
+DIRAC = Dirac()
+METRIC = DIRAC.metric
+GAMMA = DIRAC.gamma
+PROJECTOR = DIRAC.projectors
 
 _sigma = [
     np.eye(2),
@@ -37,76 +32,6 @@ _sigma = [
     np.array([[0, -1j], [1j, 0]]),
     np.array([[1, 0], [0, -1]]),
 ]
-_zero = np.zeros((2, 2))
-# Weyl basis, gamma^mu with upper index
-GAMMA = np.array(
-    [np.block([[_zero, s], [sbar, _zero]]) for s, sbar in zip(
-        _sigma, [_sigma[0]] + [-s for s in _sigma[1:]]
-    )],
-    dtype=complex,
-)
-GAMMA5 = 1j * GAMMA[0] @ GAMMA[1] @ GAMMA[2] @ GAMMA[3]
-PROJECTOR = {
-    Chirality.L: (np.eye(4) - GAMMA5) / 2,
-    Chirality.R: (np.eye(4) + GAMMA5) / 2,
-    Chirality.DIRAC: np.eye(4, dtype=complex),
-}
-# C gamma^mu C^-1 = -gamma^mu^T, C^T = -C (eta = epsilon = -1)
-C_MATRIX = 1j * GAMMA[2] @ GAMMA[0]
-
-
-def levi_civita():
-    out = np.zeros((4,) * 4)
-    for permutation in itertools.permutations(range(4)):
-        out[permutation] = _sign(permutation)
-    return out
-
-
-def _sign(permutation):
-    sign = 1
-    for i, j in itertools.combinations(range(len(permutation)), 2):
-        if permutation[i] > permutation[j]:
-            sign = -sign
-    return sign
-
-
-EPSILON = levi_civita()
-
-
-def antisymmetrized_gamma(rank):
-    """gamma^[mu1 ... mu_rank], shape (4,) * rank + (4, 4)."""
-    out = np.zeros((4,) * rank + (4, 4), dtype=complex)
-    if rank > 4:
-        return out
-    for indices in itertools.product(range(4), repeat=rank):
-        if len(set(indices)) < rank:
-            continue
-        product = np.eye(4, dtype=complex)
-        for mu in indices:
-            product = product @ GAMMA[mu]
-        out[indices] = product  # distinct anticommuting gammas: already antisymmetric
-    return out
-
-
-GAMMAS = [antisymmetrized_gamma(rank) for rank in range(8)]
-
-
-LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXY"
-BATCH = "Z"
-
-
-def _symmetrize(tensor, axes):
-    """Symmetrize `tensor` over the given axes."""
-    if len(axes) < 2:
-        return tensor
-    out = np.zeros_like(tensor)
-    permutations = list(itertools.permutations(axes))
-    for permutation in permutations:
-        order = list(range(tensor.ndim))
-        for source, target in zip(axes, permutation):
-            order[source] = target
-        out = out + np.transpose(tensor, order)
-    return out / len(permutations)
 
 
 def _random(shape, rng):
@@ -116,131 +41,13 @@ def _random(shape, rng):
 def random_slot_tensor(slot, rng, samples):
     """Random values of the slot, with axes: sample, (vector or F indices,)
     derivative indices (, spinor)."""
-    n = slot.n_derivatives
-    lorentz = slot.lorentz
-    derivative_axes = list(range(1, n + 1))
-
-    if lorentz.is_field_strength:
-        # D^n F from F = dA - dA: Bianchi identity built in.
-        # source[sample, nu, mu1..mun, rho], symmetric in (nu, mu1..mun)
-        source = _symmetrize(
-            _random((samples,) + (4,) * (n + 2), rng), list(range(1, n + 2))
-        )
-        t = np.moveaxis(source, -1, 2)  # [sample, nu, rho, mu...]
-        return t - np.swapaxes(t, 1, 2)
-
-    if lorentz.is_gauge_field:
-        # symmetrized covariant jets D_(mu1..mun A_nu): free (any convention)
-        return _symmetrize(
-            _random((samples,) + (4,) * (n + 1), rng), list(range(1, n + 2))
-        )
-
-    if lorentz.is_vector:
-        # [sample, nu, mu1..mun], symmetric in the derivative indices only
-        return _symmetrize(
-            _random((samples,) + (4,) * (n + 1), rng), list(range(2, n + 2))
-        )
-
-    if not lorentz.is_spinor:
-        return _symmetrize(_random((samples,) + (4,) * n, rng), derivative_axes)
-
-    spinor_tensor = _symmetrize(
-        _random((samples,) + (4,) * n + (4,), rng), derivative_axes
-    )
-    if slot.is_conjugate:
-        # row spinor psibar P_(opposite chirality)
-        return spinor_tensor @ PROJECTOR[lorentz.chirality.opposite]
-    return np.einsum("ij,...j->...i", PROJECTOR[lorentz.chirality], spinor_tensor)
-
-
-def _bilinear_tensor(bilinear, slot_tensors, slot_list):
-    """Bilinear with axes: sample, gamma indices, left and right derivatives."""
-    left = slot_tensors[bilinear.left]
-    right = slot_tensors[bilinear.right]
-    k = bilinear.rank
-    gamma = GAMMAS[k]
-    projector = PROJECTOR[bilinear.projector]
-    if bilinear.other_projector is not None:  # P_Y next to the other field
-        other = PROJECTOR[bilinear.other_projector]
-        if bilinear.kind == PairingKind.CBAR:
-            gamma = np.einsum("...ab,bc->...ac", gamma, other)
-        else:
-            gamma = np.einsum("ab,...bc->...ac", other, gamma)
-
-    if bilinear.kind == PairingKind.BAR:
-        matrix = np.einsum("...ab,bc->...ac", gamma, projector)
-    elif bilinear.kind == PairingKind.C:
-        matrix = np.einsum("ab,...bc,cd->...ad", C_MATRIX, gamma, projector)
-    else:
-        matrix = np.einsum("ab,...bc,cd->...ad", projector, gamma, C_MATRIX)
-
-    nl = slot_list[bilinear.left].n_derivatives
-    nr = slot_list[bilinear.right].n_derivatives
-    letters = iter(LETTERS)
-    g = "".join(next(letters) for _ in range(k))
-    dl = "".join(next(letters) for _ in range(nl))
-    dr = "".join(next(letters) for _ in range(nr))
-    s0, s1 = next(letters), next(letters)
-    expression = f"{BATCH}{dl}{s0},{g}{s0}{s1},{BATCH}{dr}{s1}->{BATCH}{g}{dl}{dr}"
-    return np.einsum(expression, left, matrix, right)
-
-
-def grassmann_sign(structure):
-    """Sign bringing the fermions, in the order the structure is written,
-    to the order of their positions."""
-    written = [
-        position
-        for bilinear in structure.bilinears
-        for position in (bilinear.left, bilinear.right)
-    ]
-    return _sign(sorted(range(len(written)), key=written.__getitem__))
+    return slot_tensor(slot, lambda shape: _random(shape, rng), samples, DIRAC)
 
 
 def evaluate(structure, slot_tensors):
-    """Values of a Lorentz structure for given (batched) slot tensors.
-
-    Fermion fields are anticommuting: the value is that of the multilinear
-    form with the fermions ordered by position."""
-    slot_list = structure.slot_list
-    operands = []  # (tensor, batched, [(group key, index in group)])
-
-    in_bilinear = set()
-    for number, bilinear in enumerate(structure.bilinears):
-        in_bilinear.update((bilinear.left, bilinear.right))
-        axes = [(bilinear_key(number), a) for a in range(bilinear.rank)]
-        for position in (bilinear.left, bilinear.right):
-            n = slot_list[position].n_derivatives
-            axes += [(derivatives_key(position), a) for a in range(n)]
-        tensor = _bilinear_tensor(bilinear, slot_tensors, slot_list)
-        operands.append((tensor, True, axes))
-
-    for slot in slot_list:
-        if slot.position in in_bilinear:
-            continue
-        field_axes, derivative_axes = slot_axes(slot)
-        axes = field_axes + derivative_axes
-        operands.append((slot_tensors[slot.position], True, axes))
-
-    if structure.n_epsilons:
-        operands.append((EPSILON, False, [(EPSILON_KEY, a) for a in range(4)]))
-
-    letters = iter(LETTERS)
-    letter_of = {}
-    tensors, subscripts = [], []
-    for first, second in structure.matching():
-        a, b = next(letters), next(letters)
-        letter_of[(structure.groups[first[0]].key, first[1])] = a
-        letter_of[(structure.groups[second[0]].key, second[1])] = b
-        tensors.append(METRIC)
-        subscripts.append(a + b)
-
-    for tensor, batched, axes in operands:
-        tensors.append(tensor)
-        subscripts.append(BATCH * batched + "".join(letter_of[axis] for axis in axes))
-
-    expression = ",".join(subscripts) + "->" + BATCH
-    value = np.einsum(expression, *tensors, optimize="greedy")
-    return grassmann_sign(structure) * value
+    """Values of a Lorentz structure for given (batched) slot tensors
+    (`basisgen.four_dimensions.evaluate`)."""
+    return four_dimensions.evaluate(structure, slot_tensors, DIRAC)
 
 
 def evaluation_matrix(structures, seed=0, extra_samples=8):
@@ -313,33 +120,7 @@ def count_4d_with_statistics(slot_list, number_of_flavors=None, **options):
 
 # v1 counting of Lorentz singlets, slots taken as distinguishable
 
-
-def _lorentz_irreps(slot):
-    n = slot.n_derivatives
-    derivatives = vector.power(n, Statistics.BOSON)
-    lorentz = slot.lorentz
-
-    if lorentz.is_gauge_field:
-        return vector.power(n + 1, Statistics.BOSON)
-
-    if lorentz.is_field_strength:
-        # FL x Sym^n(vector) + top irrep of FR x Sym^n(vector) (Bianchi)
-        top = Irrep(lorentz_algebra, R_tensor.highest_weight + Weight([n, n]))
-        return lorentz.counting_irreps[0] * derivatives + IrrepCounter([top])
-
-    out = IrrepCounter()
-    for irrep in lorentz.counting_irreps:
-        if slot.is_conjugate:
-            irrep = Irrep(lorentz_algebra, Weight(reversed(irrep.highest_weight)))
-        out += irrep * derivatives
-    return out
-
-
-def v1_count(slot_list):
-    product = IrrepCounter([Irrep.singlet(lorentz_algebra)])
-    for slot in slot_list:
-        product = product * _lorentz_irreps(slot)
-    return sum(count for irrep, count in product.items() if irrep.is_singlet)
+v1_count = lorentz_singlets
 
 
 # v1 counting of full singlets of a field content, with statistics
@@ -373,7 +154,7 @@ def _v1_operators(operator):
 
     for choice in itertools.product(*per_field):
         content = sum(choice, Counter())
-        yield Operator(Counter({field: n for field, n in content.items() if n}))
+        yield FieldContent(Counter({field: n for field, n in content.items() if n}))
 
 
 def v1_count_with_statistics(operator, n_derivatives):
@@ -466,7 +247,7 @@ def momentum_slot_tensors(slot_list, momenta, polarizations):
             tensor = np.einsum("bn,b...->bn...", polarization, tensor)
         elif lorentz.is_gauge_field:
             tensor = np.einsum("bn,b...->bn...", polarization, tensor)
-            tensor = _symmetrize(tensor, list(range(1, tensor.ndim)))
+            tensor = symmetrized(tensor, list(range(1, tensor.ndim)))
         elif lorentz.is_spinor:
             tensor = np.einsum("b...,bs->b...s", tensor, polarization)
         out[slot.position] = tensor

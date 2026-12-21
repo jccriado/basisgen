@@ -9,21 +9,32 @@ JSON Schema. In short, each operator is a linear combination of
 spinor bilinears, Levi-Civita tensors and numerical gauge tensors from a
 document-wide tensor table.
 
-- `to_document(basis)` builds a document from an `ExplicitBasis`.
-- `from_document(doc)` wraps a document (dict, JSON text or path) in a
-  `Document`, which renders it and validates it (`check_semantics`).
+- The bases write their documents with their `to_document()` (a dict)
+  and `save(path)` (a JSON file); `to_document(basis)` is the function
+  behind them.
+- `Document.load(doc)` (`basisgen.Document`) wraps a document (dict, JSON
+  text or path) in a `Document`, which prints it, counts its operators and
+  validates it (`check_semantics`).
 - `render_monomial` is the text/LaTeX printer of monomials, also used by
   `printers.operator_expression`.
 """
 
+from __future__ import annotations
+
+import copy
+import errno
 import functools
-from fractions import Fraction
+import gzip
 import hashlib
 import itertools
 import json
+import os
 import pathlib
 import re
+import warnings
 from collections import Counter
+from collections.abc import Iterator
+from fractions import Fraction
 
 from basisgen.algebras import Series, SimpleAlgebra
 from basisgen.clifford import PairingKind
@@ -54,7 +65,8 @@ from basisgen.lorentz_structures import (
     slot_axes,
 )
 from basisgen.optional_sympy_import import sp
-from basisgen.radicals import RADICALS, CoercionFailed
+from basisgen.printers import header_name, number_text
+from basisgen.radicals import RADICALS, CoercionFailed, exact_number
 from basisgen.reality import (
     PSEUDOREAL,
     REAL,
@@ -67,7 +79,7 @@ from basisgen.reality import (
 from basisgen.statistics import Statistics
 
 FORMAT = "basisgen.operators"
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 SCHEMA_PATH = pathlib.Path(__file__).parent / "schema" / "operators.schema.json"
 
 # ASCII Lorentz labels, in the order of printers.GREEK
@@ -104,12 +116,13 @@ def _real_terms(value):
     return sorted(out, key=lambda term: term[1])
 
 
-def exact(value):
-    """Text of an exact number of Q(sqrt(n), ..., i), e.g. '1/2*sqrt(3)*I'."""
+def exact(value) -> str:
+    r"""Text of an exact number of $\mathbb{Q}(\sqrt{n}, \ldots, i)$, e.g.
+    '1/2*sqrt(3)*I'."""
     try:
         element = RADICALS.from_sympy(sp.sympify(value))
     except CoercionFailed:
-        value = sp.nsimplify(sp.expand(value))
+        value = exact_number(value)
         terms = [(q, n, "") for q, n in _real_terms(sp.re(value))]
         terms += [(q, n, "*I") for q, n in _real_terms(sp.im(value))]
     else:
@@ -135,7 +148,7 @@ _EXACT_TERM = re.compile(
 )
 
 
-def parse_exact(text):
+def parse_exact(text) -> sp.Expr:
     """The sympy number of an `exact` string."""
     out = sp.S.Zero
     position = 0
@@ -232,8 +245,7 @@ def lorentz_type_name(field):
 
 @functools.lru_cache(maxsize=None, typed=True)
 def _rational_text(value):
-    value = sp.nsimplify(value)
-    return str(value)
+    return str(exact_number(value))
 
 
 # Group theory: Gell-Mann realisation and intertwiners
@@ -266,7 +278,7 @@ def _expand_in(matrix, basis):
     solution, parameters = system.gauss_jordan_solve(sp.Matrix(list(matrix)))
     if parameters.shape[0]:
         raise ValueError("dependent basis")
-    return [sp.nsimplify(sp.simplify(c)) for c in solution]
+    return [exact_number(c) for c in solution]
 
 
 @functools.lru_cache(maxsize=None)
@@ -397,7 +409,7 @@ def weight_basis_generators(irrep, basis):
         matrix = sp.zeros(*basis_words[0][1].shape)
         for c, (_, m2) in zip(coefficients, basis_words):
             matrix += c * m2
-        out.append(matrix.applyfunc(lambda x: sp.nsimplify(sp.simplify(x))))
+        out.append(matrix.applyfunc(exact_number))
     return out
 
 
@@ -438,6 +450,30 @@ def representation_generators(rep):
     if "generators" not in rep:
         return {}
     return dict(rep["generators"]) if "factors" in rep else {rep["factor"]: rep["generators"]}
+
+
+def global_gauge_ids(model) -> set[str]:
+    """The ids of the simple factors and U(1)s of a document's model that are
+    global symmetries: those with no field strength among its fields and no
+    gauge field of the BMHV counterterms. A field strength in a representation
+    of a simple factor is that factor's; the abelian ones (gauge singlets) are
+    those of the U(1)s, the n-th of the n-th U(1)."""
+    reps = {rep["id"]: rep for rep in model["representations"]}
+    abelian = [entry["id"] for entry in model["gauge"]["abelian"]]
+    gauged, n_abelian = set(), 0
+    for field in model["fields"]:
+        if field["lorentz"] == "field_strength":
+            if field["gauge"]:
+                gauged.update(representation_factors(reps[field["gauge"][0].rstrip("*")]))
+            elif n_abelian < len(abelian):
+                gauged.add(abelian[n_abelian])
+                n_abelian += 1
+        elif field["lorentz"] == "gauge_field":
+            if field.get("gauge_factor") is not None:
+                gauged.add(field["gauge_factor"])
+            gauged.update(field.get("abelian_charges", {}))
+    every = [factor["id"] for factor in model["gauge"]["factors"]] + abelian
+    return {identifier for identifier in every if identifier not in gauged}
 
 
 def field_gauge_keys(field, reps):
@@ -498,6 +534,16 @@ def contract(factors):
 # Model: fields, factors, representations and the tensor table
 
 
+def _is_abelian_strength(field):
+    """A field strength that is a singlet of the simple factors: the field
+    strength of a U(1)."""
+    irrep = field.internal_irrep
+    return (
+        field.lorentz is not None and field.lorentz.kind == LorentzKind.FIELD_STRENGTH
+        and (irrep is None or irrep.is_singlet)
+    )
+
+
 class ModelBuilder:
     """Names and representations of a document, built from the fields.
 
@@ -521,6 +567,8 @@ class ModelBuilder:
         self.algebras = simple_factors(algebra)
         self.factor_ids = factor_ids(algebra)
         n_charges = max((len(field.charges) for field in bases), default=0)
+        # at least one U(1) per abelian field strength (a theory with photons and no charge)
+        n_charges = max(n_charges, sum(1 for field in bases if _is_abelian_strength(field)))
         self.abelian_ids = (
             ["U1"] if n_charges == 1 else ["U1_{}".format(k + 1) for k in range(n_charges)]
         )
@@ -1077,7 +1125,7 @@ class ModelBuilder:
         return tensor_id, labels
 
     def model_entry(self):
-        return {
+        model = {
             "gauge": {
                 "factors": [
                     {"id": factor_id, "algebra": "{}{}".format(algebra.series.name, algebra.rank)}
@@ -1093,6 +1141,12 @@ class ModelBuilder:
             ),
             "fields": self.field_entries,
         }
+        # the factors with no field strength (nor gauge field) are global symmetries
+        global_ids = global_gauge_ids(model)
+        for entry in model["gauge"]["factors"] + model["gauge"]["abelian"]:
+            if entry["id"] in global_ids:
+                entry["global"] = True
+        return model
 
 
 # Monomials
@@ -1241,7 +1295,12 @@ class RenderContext:
     """What a printer needs besides the monomial: field display names, the
     order of the gauge factors and the tensor table."""
 
-    def __init__(self, fields, factor_order, tensors):
+    def __init__(self, fields, factor_order, tensors, symbols=None, identities=frozenset()):
+        # {tensor id: symbol} of the tensors in components (`component_symbols`;
+        # by default their own), and the ids of those that are identities
+        # (`identity_tensors`), printed as a contracted index
+        self.symbols = symbols or {}
+        self.identities = frozenset(identities)
         self.display = {
             field["name"]: field.get("display", field["name"]) for field in fields
         }
@@ -1251,6 +1310,24 @@ class RenderContext:
         self.globals = {field["name"]: field.get("global", []) for field in fields}
         self.factor_order = list(factor_order)
         self.tensors = tensors
+        # spurion gauge fields: (the name of the boson, that of the field
+        # of the spurion), of the display name `<boson>_<field>`
+        self.species = {}
+        for field in fields:
+            if field["name"] not in self.gauge_fields or "spurion" not in field:
+                continue
+            display = self.display[field["name"]]
+            spurion = self.display.get(field["spurion"], field["spurion"])
+            if display.endswith("_" + spurion) and len(display) > len(spurion) + 1:
+                self.species[field["name"]] = (display[:-len(spurion) - 1], spurion)
+        self.header = {
+            field["name"]: header_name(
+                self.display[field["name"]],
+                field["name"] in self.gauge_fields,
+                field.get("spurion"),
+            )
+            for field in fields
+        }
 
     @staticmethod
     def of_document(doc):
@@ -1258,11 +1335,89 @@ class RenderContext:
             doc["model"]["fields"],
             [factor["id"] for factor in doc["model"]["gauge"]["factors"]],
             doc["tensors"],
+            component_symbols(doc),
+            identity_tensors(doc),
         )
 
     @staticmethod
     def of_model(model):
         return RenderContext(model.field_entries, model.factor_ids, model.tensors)
+
+    def symbol(self, tensor_id) -> str:
+        """The symbol of a tensor."""
+        return self.symbols.get(tensor_id) or self.tensors[tensor_id]["symbol"]
+
+
+def component_symbols(doc) -> dict[str, str]:
+    """{tensor id: symbol} of the tensors of `doc` given in components:
+    `c1`, `c2`, ... in the order of their first appearance in the
+    operators (their terms, then their conjugates), then the others in the
+    order of the tensor table: one symbol per tensor in a document."""
+    tensors = doc["tensors"]
+    order = {}
+    for cls in doc["classes"]:
+        for op in cls["operators"]:
+            for term in op["terms"] + (op.get("hermiticity") or {}).get("conjugate", []):
+                for entry in term["monomial"]["gauge"]:
+                    if tensors.get(entry["tensor"], {}).get("kind") == "components":
+                        order.setdefault(entry["tensor"], None)
+    for tensor_id, tensor in tensors.items():
+        if tensor.get("kind") == "components":
+            order.setdefault(tensor_id, None)
+    return {tensor_id: "c{}".format(k) for k, tensor_id in enumerate(order, 1)}
+
+
+def identity_tensors(doc) -> set[str]:
+    r"""The ids of the tensors of `doc` given in components that are the
+    identity $\delta^a_b$ between an index and its dual (the mass term
+    `X[a] X*[b] c1[a,b]` of a quadruplet of SU(2)): printed (and written in
+    FeynRules) as a contracted index."""
+    dimensions = {rep["id"]: rep["dimension"] for rep in doc["model"]["representations"]}
+    out = set()
+    for tensor_id, tensor in doc["tensors"].items():
+        types = tensor.get("indices", [])
+        if (
+            tensor.get("kind") != "components" or len(types) != 2
+            or types[0].rstrip("*") != types[1].rstrip("*") or types[0] == types[1]
+            or types[0].rstrip("*") not in dimensions
+        ):
+            continue
+        n = dimensions[types[0].rstrip("*")]
+        components = tensor.get("components", [])
+        if len(components) == n and all(
+            list(key) == [k, k] and value == "1" for k, (key, value) in enumerate(sorted(components))
+        ):
+            out.add(tensor_id)
+    return out
+
+
+def _without_identities(monomial, identities):
+    """The monomial without its gauge tensors in `identities`: the label of
+    the second index of each takes the place of that of its first."""
+    if not any(entry["tensor"] in identities for entry in monomial["gauge"]):
+        return monomial
+    alias = {}
+
+    def resolve(label):
+        while label in alias:
+            label = alias[label]
+        return label
+
+    for entry in monomial["gauge"]:
+        if entry["tensor"] in identities:
+            first, second = map(resolve, entry["indices"])
+            if first != second:
+                alias[second] = first
+    slots = [
+        dict(slot, gauge={factor: resolve(label) for factor, label in slot["gauge"].items()})
+        if "gauge" in slot else slot
+        for slot in monomial["slots"]
+    ]
+    gauge = [
+        dict(entry, indices=[resolve(label) for label in entry["indices"]])
+        for entry in monomial["gauge"] if entry["tensor"] not in identities
+    ]
+    return dict(monomial, slots=slots, gauge=gauge)
 
 
 def _label_positions(monomial):
@@ -1323,15 +1478,19 @@ def _render_slot(printer, context, monomial, marks, position, barred=False):
     letters = [gauge[factor] for factor in context.factor_order if factor in gauge]
     letters += [label for key, label in gauge.items() if key not in context.factor_order]  # joint indices
     letters += [slot["global"][g] for g in context.globals.get(slot["field"], ()) if g in slot.get("global", {})]
-    name = context.display[slot["field"]]
-    if slot["conjugate"] and not barred:
-        name += "*"
     indices, derivatives = marks.slot_marks[position]
+    field = dict(
+        name=context.display[slot["field"]],
+        barred=barred,
+        conjugate=slot["conjugate"],
+        flavor=slot.get("flavor"),
+        gauge_indices=letters,
+        indices=indices,
+        species=context.species.get(slot["field"]),
+    )
     if slot["field"] in context.gauge_fields:
-        return printer.symmetrized_jet(
-            printer.field(name, barred, slot.get("flavor"), letters), indices, derivatives
-        )
-    token = printer.field(name, barred, slot.get("flavor"), letters) + printer.indices(indices)
+        return printer.symmetrized_jet(field, derivatives)
+    token = printer.field(**field)
     derivative_tokens = [printer.derivative(index) for index in derivatives]
     if not derivative_tokens:
         return token
@@ -1428,15 +1587,50 @@ def render_gauge(printer, context, entries):
         elif kind in ("structure_constants", "symmetric_constants"):
             factors.append(printer.adjoint_tensor(tensor["symbol"], entry["indices"]))
         elif kind == "components":
-            factors.append(printer.component_tensor(tensor["symbol"][1:], entry["indices"]))
+            factors.append(printer.component_tensor(context.symbol(entry["tensor"])[1:], entry["indices"]))
         else:
             raise ValueError(kind)
     return printer.join(factors)
 
 
+def _without_clashes(monomial):
+    """The monomial with a prime on the gauge labels that are also flavor
+    labels of it (`u'`): the two are told apart by their place in the
+    document, but not in print."""
+    flavors = {slot["flavor"] for slot in monomial["slots"] if slot.get("flavor")}
+    if not flavors:
+        return monomial
+    keys = ("gauge", "global")
+    used = {
+        label for slot in monomial["slots"] for key in keys
+        for label in slot.get(key, {}).values()
+    }
+    used.update(label for entry in monomial["gauge"] for label in entry["indices"])
+    clashes = flavors & used
+    if not clashes:
+        return monomial
+
+    def primed(label):
+        return label + "'" if label in clashes else label
+
+    slots = []
+    for slot in monomial["slots"]:
+        slot = dict(slot)
+        for key in keys:
+            if key in slot:
+                slot[key] = {name: primed(label) for name, label in slot[key].items()}
+        slots.append(slot)
+    gauge = [
+        dict(entry, indices=[primed(label) for label in entry["indices"]])
+        for entry in monomial["gauge"]
+    ]
+    return dict(monomial, slots=slots, gauge=gauge)
+
+
 def render_monomial(monomial, printer, context):
     """Text of a monomial with a printer of `printers` (TextPrinter,
     LatexPrinter)."""
+    monomial = _without_clashes(_without_identities(monomial, context.identities))
     marks = _Occurrences(monomial)
     in_bilinear = {
         position
@@ -1462,7 +1656,7 @@ def render_terms(terms, printer, context):
     """Text of a linear combination of monomials."""
     out = ""
     for term in terms:
-        factor = sp.nsimplify(parse_exact(term["factor"]))
+        factor = exact_number(parse_exact(term["factor"]))
         text = render_monomial(term["monomial"], printer, context)
         negative = factor.could_extract_minus_sign()
         magnitude = -factor if negative else factor
@@ -1471,7 +1665,7 @@ def render_terms(terms, printer, context):
         elif negative:
             out += "-"
         if magnitude != 1:
-            out += _factor_text(magnitude) + " "
+            out += printer.number(magnitude) + " "
         out += text
     return out
 
@@ -1486,11 +1680,6 @@ def render_operator(op, printer, context):
     if len(op["terms"]) > 1 or parse_exact(op["terms"][0]["factor"]).could_extract_minus_sign():
         text = printer.parenthesized(text)
     return printer.join([prefix, text])
-
-
-def _factor_text(factor):
-    text = str(factor)
-    return "(" + text + ")" if isinstance(factor, sp.Add) else text
 
 
 # Documents
@@ -1617,14 +1806,33 @@ def basis_fields(basis, eft=None):
     return fields
 
 
-def to_document(basis, eft=None, options=None, generator=None, hermiticity=None):
+def default_hermiticity(options, fields) -> bool:
+    """Whether the documents and the text of a basis with these `options`
+    and `fields` have hermitian operators by default: the `hermiticity` of
+    the options if they have one; otherwise, whether the basis is modulo
+    IBP and statistics (what the hermiticity analysis needs) and none of its
+    fields is taken as real without being so (`reality.real_field_problems`)."""
+    if "hermiticity" in options:
+        return bool(options["hermiticity"])
+    if not (options.get("reduce_statistics", True) and options.get("ibp")):
+        return False
+    from basisgen.reality import real_field_problems
+
+    return not real_field_problems(fields)
+
+
+def to_document(basis, eft=None, options=None, generator=None, hermiticity=None,
+                four_dimensional=None) -> dict:
     """The document of an `ExplicitBasis` (see the module docstring).
 
     `eft` and `options` default to those recorded by `explicit_operators`.
     With `hermiticity` (needs a basis modulo IBP), operators of
     self-conjugate classes are replaced by hermitian combinations and every
     operator gets its `hermiticity` entry (see `hermiticity`). By default,
-    `hermiticity` is that of the options (false if they have none).
+    a basis modulo IBP and statistics has it (`default_hermiticity`).
+    With `four_dimensional` (a `four_dimensions.FourDimensionalBasis` of the
+    basis), every operator gets its 4D relations in its annotations and,
+    if it is on shell, its on-shell relations.
     """
     from basisgen.explicit import Scheme
 
@@ -1638,7 +1846,7 @@ def to_document(basis, eft=None, options=None, generator=None, hermiticity=None)
     reduce_statistics = options.get("reduce_statistics", True)
     scheme = options.get("scheme", Scheme.NDR_4D)
     if hermiticity is None:
-        hermiticity = options.get("hermiticity", False)
+        hermiticity = default_hermiticity(options, fields)
     if hermiticity and not (reduce_statistics and options.get("ibp")):
         raise ValueError("hermiticity needs a basis with ibp=True and reduce_statistics=True")
     if hermiticity:
@@ -1654,7 +1862,7 @@ def to_document(basis, eft=None, options=None, generator=None, hermiticity=None)
     classes = []
     prefixes = set()
     for (operator, n_derivatives), items in basis.items():
-        # unique: fields `a` and `a2` give the classes a2 and (a)^2 one name
+        # unique: fields `a` and `a2` give the classes a2 and a^2 one name
         prefix = _identifier(
             content_name(operator.content, model)
             + ("D{}".format(n_derivatives) if n_derivatives else ""),
@@ -1710,6 +1918,12 @@ def to_document(basis, eft=None, options=None, generator=None, hermiticity=None)
                 "hermiticity": herm,
                 "terms": terms,
             })
+        if four_dimensional is not None:
+            key = (operator, n_derivatives)
+            _annotate_four_dimensional(
+                operators, entries, four_dimensional.classes[key],
+                four_dimensional.on_shell_classes[key] if four_dimensional.on_shell else None,
+            )
         classes.append({
             "content": [
                 {
@@ -1726,6 +1940,10 @@ def to_document(basis, eft=None, options=None, generator=None, hermiticity=None)
 
     options_entry = _options_entry(options)
     options_entry["hermiticity"] = bool(hermiticity)
+    if four_dimensional is not None:
+        options_entry["four_dimensional"] = {"epsilon_0123": four_dimensional.epsilon_0123}
+        if four_dimensional.on_shell:
+            options_entry["four_dimensional"]["on_shell"] = True
     if "counterterms" in options_entry:
         options_entry["counterterms"] = _counterterms_entry(options_entry["counterterms"], model)
     document = {
@@ -1743,7 +1961,71 @@ def to_document(basis, eft=None, options=None, generator=None, hermiticity=None)
         document["tensors"] = {
             name: tensor for name, tensor in document["tensors"].items() if name in used
         }
+    for tensor_id, symbol in component_symbols(document).items():  # c1, c2, ... in the document
+        document["tensors"][tensor_id] = dict(document["tensors"][tensor_id], symbol=symbol)
     return document
+
+
+def _annotate_four_dimensional(operators, entries, relations, on_shell=None):
+    """Add the 4D relations of the operators of a class (`entries` as in
+    `to_document`, `relations` its `four_dimensions.ClassRelations`) to
+    their annotations: `relations`, one per flavor shape in which the
+    operator depends in 4D on the operators before it, and, for a 'pair'
+    operator of a self-conjugate class, `conjugate_relations`, those of its
+    conjugate. With `on_shell` (the on-shell `ClassRelations`), also
+    `on_shell_relations` and `on_shell_conjugate_relations`: the same
+    modulo operators proportional to the free equations of motion."""
+    from basisgen.four_dimensions import written_operators
+
+    written = written_operators([entry[3] for entry in entries])
+    choices = relations.choose(written)
+    on_shell_choices = on_shell.choose(written) if on_shell is not None else None
+
+    def flavored_shapes(shapes, slot_list, groups):
+        return [
+            list(shapes[n]) for n, group in enumerate(groups)
+            if slot_list[group[0]].field.number_of_flavors > 1
+        ]
+
+    def entry(shapes, combination, slot_list, groups):
+        return {
+            "shapes": flavored_shapes(shapes, slot_list, groups),
+            "terms": [
+                {
+                    "factor": exact(value),
+                    "operator": operators[number]["id"],
+                    "conjugate": conjugate,
+                }
+                for (number, conjugate), value in combination.items()
+            ],
+        }
+
+    for index, (op, (_, slot_list, groups, _, _), choice) in enumerate(
+        zip(operators, entries, choices)
+    ):
+        annotation = {
+            "relations": [
+                entry(shapes, combination, slot_list, groups)
+                for shapes, combination in choice.relations.items()
+            ],
+        }
+        if choice.conjugate_relations:
+            annotation["conjugate_relations"] = [
+                entry(shapes, combination, slot_list, groups)
+                for shapes, combination in choice.conjugate_relations.items()
+            ]
+        if on_shell_choices is not None:
+            on_shell_choice = on_shell_choices[index]
+            annotation["on_shell_relations"] = [
+                entry(shapes, combination, slot_list, groups)
+                for shapes, combination in on_shell_choice.relations.items()
+            ]
+            if on_shell_choice.conjugate_relations:
+                annotation["on_shell_conjugate_relations"] = [
+                    entry(shapes, combination, slot_list, groups)
+                    for shapes, combination in on_shell_choice.conjugate_relations.items()
+                ]
+        op.setdefault("annotations", {})["four_dimensional"] = annotation
 
 
 def _counterterms_entry(record, model):
@@ -1830,35 +2112,63 @@ def _internal_algebra(eft):
     return SemisimpleAlgebra(simple) if len(simple) > 1 else simple[0]
 
 
-def _generator():
-    out = {"name": "basisgen", "version": "2.0.0a1"}
+@functools.lru_cache(maxsize=None)
+def _commit():
+    """The commit of the BasisGen working tree this package is in (its
+    directory `basisgen` at the top of a git work tree with BasisGen's
+    `setup.py`), or None; looked up once per process."""
+    package = pathlib.Path(__file__).resolve().parent
+    if not (package.parent / "setup.py").is_file() or not (package.parent / ".git").exists():
+        return None
     try:
         import subprocess
 
-        commit = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=pathlib.Path(__file__).parent,
-            capture_output=True, text=True, timeout=5,
-        ).stdout.strip()
-        if commit:
-            out["commit"] = commit
+        top, commit = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel", "--short", "HEAD"],
+            cwd=package, capture_output=True, text=True, timeout=5,
+        ).stdout.split()
     except Exception:
-        pass
+        return None
+    if pathlib.Path(top).resolve() != package.parent:
+        return None
+    return commit
+
+
+def _generator():
+    out = {"name": "BasisGen", "version": "2.0.0a2"}
+    commit = _commit()
+    if commit:
+        out["commit"] = commit
     return out
 
 
 # Validation
 
 
+_schema_warned = False
+
+
 def load_schema():
     return json.loads(SCHEMA_PATH.read_text())
 
 
-def schema_errors(doc):
-    """Schema violations (empty if jsonschema is not installed)."""
+class SchemaSkippedWarning(UserWarning):
+    """`validate` did not check the JSON Schema: jsonschema is not
+    installed."""
+
+
+def schema_errors(doc) -> list[str]:
+    """Schema violations (empty, with a `SchemaSkippedWarning` once, if
+    jsonschema is not installed)."""
     try:
         import jsonschema
     except ImportError:
+        global _schema_warned
+        if not _schema_warned:
+            _schema_warned = True
+            warnings.warn("the document was not checked against its JSON Schema: install "
+                          "jsonschema (pip install jsonschema) for the complete validation",
+                          SchemaSkippedWarning, stacklevel=3)
         return []
     validator = jsonschema.Draft202012Validator(load_schema())
     return [
@@ -1878,7 +2188,7 @@ def _normal(index_type, real):
     return base if base in real else index_type
 
 
-def check_semantics(doc):
+def check_semantics(doc) -> list[str]:
     """Errors that the JSON Schema cannot express (index rules, tensor
     references, coefficient labels)."""
     errors = []
@@ -1911,6 +2221,14 @@ def check_semantics(doc):
                     "field %s: gauge field of the factor %s with an index of %s"
                     % (field["name"], factor, ", ".join(representation_factors(rep)))
                 )
+    global_ids = global_gauge_ids(doc["model"])
+    for entry in doc["model"]["gauge"]["factors"] + doc["model"]["gauge"].get("abelian", []):
+        if bool(entry.get("global")) != (entry["id"] in global_ids):
+            errors.append(
+                "gauge factor %s: %s, but it has %s field strength or gauge field among the fields"
+                % (entry["id"], "global" if entry.get("global") else "not global",
+                   "a" if entry.get("global") else "no")
+            )
     for rep in reps.values():
         for tensor in _representation_tensors(rep):
             if tensor not in tensors:
@@ -1968,6 +2286,47 @@ def check_semantics(doc):
                 errors += _monomial_errors(
                     where, term["monomial"], op, fields, tensors, key_of, real, reduced
                 )
+        errors += _relation_errors(cls)
+    return errors
+
+
+def _relation_errors(cls):
+    """The 4D relations of a class refer to earlier operators of the class
+    (or, for the conjugate of a 'pair' operator, to the operator itself),
+    in shapes of the operator's coefficient, and so do its on-shell
+    relations; an operator that depends on others in 4D also does on
+    shell."""
+    errors = []
+    earlier = set()
+    for op in cls["operators"]:
+        where = op["coefficient"]["name"]
+        annotation = (op.get("annotations") or {}).get("four_dimensional") or {}
+        shapes = op["coefficient"]["symmetry"]["shapes"]
+        for key, kind in (("relations", "a 4D"), ("on_shell_relations", "an on-shell")):
+            for relation in annotation.get(key, []):
+                if relation["shapes"] not in shapes:
+                    errors.append("%s: %s relation in shapes of other coefficients" % (where, kind))
+        for key, other in (("relations", "on_shell_relations"),
+                           ("conjugate_relations", "on_shell_conjugate_relations")):
+            on_shell = [relation["shapes"] for relation in annotation.get(other, [])]
+            if "on_shell_relations" in annotation and any(
+                relation["shapes"] not in on_shell for relation in annotation.get(key, [])
+            ):
+                errors.append("%s: a 4D relation in shapes of the on-shell basis" % where)
+        for key, allowed, kind in (
+            ("relations", earlier, "a 4D"),
+            ("conjugate_relations", earlier | {op["id"]}, "a 4D"),
+            ("on_shell_relations", earlier, "an on-shell"),
+            ("on_shell_conjugate_relations", earlier | {op["id"]}, "an on-shell"),
+        ):
+            for relation in annotation.get(key, []):
+                for term in relation["terms"]:
+                    if term["operator"] not in allowed:
+                        errors.append(
+                            "%s: %s relation with an operator that is not before it"
+                            % (where, kind)
+                        )
+        earlier.add(op["id"])
     return errors
 
 
@@ -2038,6 +2397,11 @@ def _monomial_errors(where, monomial, op, fields, tensors, key_of, real, reduced
 
     expected = {"bar": (True, False), "C": (False, False), "Cbar": (True, True)}
     for bilinear in monomial["bilinears"]:
+        if not all(
+            isinstance(bilinear[end], int) and 0 <= bilinear[end] < len(slots) for end in ("left", "right")
+        ):
+            errors.append("%s: bilinear of slots %s, %s out of range" % (where, bilinear["left"], bilinear["right"]))
+            continue
         left, right = slots[bilinear["left"]], slots[bilinear["right"]]
         if (left["conjugate"], right["conjugate"]) != expected[bilinear["kind"]]:
             errors.append("%s: bilinear kind does not match conjugations" % where)
@@ -2096,56 +2460,284 @@ def _symmetry_errors(op, slots, fields, where):
     return errors
 
 
-def validate(doc):
-    """Schema and semantic errors of a document (empty list if valid)."""
+def theory_errors(doc) -> list[str]:
+    """Errors of the theory section of a document (empty without one):
+    parameter names repeated, masses of unknown fields or undeclared
+    parameters, terms of unknown operators, coefficients that are not
+    expressions in the declared parameters (`theory.parse_coefficient`),
+    factors that are not exact numbers, and the rules of
+    `theory.Theory` (flavor indices, operators that cannot enter a
+    Lagrangian)."""
+    from basisgen.theory import Theory, parse_coefficient
+
+    theory = doc.get("theory")
+    if theory is None:
+        return []
+    errors = []
+    names = [parameter["name"] for parameter in theory["parameters"]]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        errors.append("theory: parameters declared twice: %s" % ", ".join(repeated))
+    fields = {field["name"] for field in doc["model"]["fields"]}
+    for field, mass in theory["masses"].items():
+        if field not in fields:
+            errors.append("theory: the mass of an unknown field %s" % field)
+        if mass not in names:
+            errors.append("theory: the mass %s of %s is not a declared parameter" % (mass, field))
+    ids = {op["id"] for cls in doc["classes"] for op in cls["operators"]}
+    for number, term in enumerate(theory["terms"]):
+        where = "theory term %d" % number
+        if term["operator"] not in ids:
+            errors.append("%s: unknown operator %s" % (where, term["operator"]))
+        try:
+            expression = parse_coefficient(term["coefficient"])
+        except ValueError as error:
+            errors.append("%s: %s" % (where, error))
+        else:
+            undeclared = sorted({str(s) for s in expression.free_symbols} - set(names))
+            if undeclared:
+                errors.append("%s: coefficient %s with undeclared parameters %s"
+                              % (where, term["coefficient"], ", ".join(undeclared)))
+        try:
+            parse_exact(term.get("factor", "1"))
+        except ValueError as error:
+            errors.append("%s: factor: %s" % (where, error))
+    if not errors:
+        try:
+            Theory(doc, allow_unanalysed=True)
+        except ValueError as error:
+            errors.append("theory: %s" % error)
+    return errors
+
+
+def validate(doc) -> list[str]:
+    """Schema and semantic errors of a document (empty list if valid),
+    those of its theory section included. It reports, never raises: a
+    document whose entries are not of the expected types (without
+    `jsonschema` to say so) is reported as malformed."""
+    if not isinstance(doc, dict):
+        return ["not a document: a JSON object is expected, not %s" % type(doc).__name__]
     errors = schema_errors(doc)
     if errors:
         return errors
-    return check_semantics(doc)
+    try:
+        return check_semantics(doc) + theory_errors(doc)
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError, ZeroDivisionError) as error:
+        return ["malformed document: %s %s" % (type(error).__name__, error)]
 
 
 # Loading
 
 
-class Document:
-    """A loaded document, with printers.
+def _field_name(field):
+    """The name in a document of a field given as a `Field` (itself or its
+    conjugate) or by name."""
+    return field if isinstance(field, str) else field.base_name
 
-    `classes` and `tensors` are those of the JSON document; `doc` is the
-    whole dict.
+
+def _by_name(mapping, doc=None, what="value"):
+    """{field name: value} of {`Field` or name: value}. With `doc`, the
+    fields are its fields: a field given by its own name (as a `Field` or
+    a string) whose name in the document differs (a name that is not an
+    identifier, `H'` -> `H`) gets its document name. A field given twice
+    (itself and its conjugate) with two values (`what`, for the message):
+    ValueError."""
+    ids = {}
+    if doc is not None:
+        fields = doc["model"]["fields"]
+        ids = {field["name"]: field["name"] for field in fields}
+        ids.update((field["display"], field["name"]) for field in fields if "display" in field)
+    out = {}
+    for field, value in dict(mapping or {}).items():
+        name = _field_name(field)
+        name = ids.get(name, name)
+        if name in out and out[name] != value:
+            raise ValueError("the {} of the field {} is given twice: {!r} and {!r}".format(
+                what, name, out[name], value))
+        out[name] = value
+    return out
+
+
+REQUIRED = ("format", "version", "conventions", "model", "tensors", "classes")
+
+
+def read_json(source, what="document") -> dict:
+    """The JSON object of `source`: JSON text, or a path (a string or a
+    `pathlib` path) to a UTF-8 file (with or without a byte-order mark),
+    gzipped if its name ends in `.gz`. `what` names it in the messages."""
+    if isinstance(source, (bytes, bytearray)):
+        text = bytes(source).decode("utf-8-sig")
+    elif isinstance(source, (str, os.PathLike)):
+        text = source.lstrip("\ufeff") if isinstance(source, str) else None
+        if text is not None and not text.strip():
+            raise ValueError("an empty string is neither JSON text nor a path to a %s" % what)
+        if text is None or not text.lstrip().startswith("{"):
+            path = pathlib.Path(source)
+            if not path.is_file():
+                raise FileNotFoundError(errno.ENOENT, "no %s file" % what, str(path))
+            data = gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
+            text = data.decode("utf-8-sig")
+    else:
+        raise TypeError("a %s is read from a dict, JSON text or a path, not %s"
+                        % (what, type(source).__name__))
+    try:
+        out = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError("not a JSON %s: %s" % (what, error)) from None
+    if not isinstance(out, dict):
+        raise ValueError("not a %s: the JSON is not an object" % what)
+    return out
+
+
+def write_text(path, text) -> None:
+    """Write `text` to the file `path` in UTF-8, gzipped if its name ends
+    in `.gz`."""
+    path = pathlib.Path(path)
+    if path.suffix == ".gz":
+        path.write_bytes(gzip.compress(text.encode("utf-8")))
+    else:
+        path.write_text(text, encoding="utf-8")
+
+
+class Document(dict):
+    """An operator document: what the `to_document()` of a basis gives and
+    its `save()` writes. It is the JSON-serializable dict of the document
+    format itself, with its printers, counts and validation, and with the
+    Lagrangians on its operators. `Document.load` reads one from a file,
+    JSON text or a plain dict.
+
+    Printed, it shows its operators. `classes` and `tensors` are those of
+    the JSON document.
+
+    **Theories.** A basis says which operators exist; a theory says which
+    of them enter a Lagrangian, and with which coefficients (the entry
+    `"theory"` of the document). `canonical_theory` and `free_theory` give
+    the document with a theory, `parameters` its parameters, `edit`
+    changes them and `feynrules_files` writes it as a FeynRules model:
+
+    ```python
+    theory = eft.green_basis(4).to_document().canonical_theory(masses={phi: "m"})
+    print(theory.parameters())
+    files = theory.feynrules_files("ScalarQED")
+    ```
+
+    These methods give new documents: none changes the one it is called
+    on.
     """
 
     def __init__(self, doc):
+        """`doc`: the dict of a document (`load` also reads files and
+        JSON text)."""
+        if not isinstance(doc, dict):
+            raise TypeError("a document is a dict, not %s" % type(doc).__name__)
+        if doc.get("format") == "basisgen.matching":
+            raise ValueError("this is a matching problem: use MatchingProblem.load")
         if doc.get("format") != FORMAT:
-            raise ValueError("not a BasisGen operator document")
-        major_minor = doc.get("version", "").split(".")[:2]
-        if major_minor != VERSION.split(".")[:2]:
-            raise ValueError("unsupported version %s" % doc.get("version"))
-        self.doc = doc
-        self.context = RenderContext.of_document(doc)
+            raise ValueError("not a BasisGen operator document (format %r, not %r)"
+                             % (doc.get("format"), FORMAT))
+        version = doc.get("version")
+        if not isinstance(version, str):
+            raise ValueError("the document's version must be a string like %r, not %r" % (VERSION, version))
+        if version.split(".")[:2] != VERSION.split(".")[:2]:
+            raise ValueError("unsupported version %s" % version)
+        missing = [key for key in REQUIRED if key not in doc]
+        if missing:
+            raise ValueError("not a complete operator document: no %s" % ", ".join(missing))
+        super().__init__(doc)
+
+    def copy(self) -> Document:
+        """An independent copy (nothing shared with this one)."""
+        return type(self)(copy.deepcopy(dict(self)))
 
     @property
-    def classes(self):
+    def doc(self) -> Document:
+        """@private The document itself (a `Document` used to hold its
+        dict here)."""
+        return self
+
+    @functools.cached_property
+    def context(self):
+        """@private"""
+        return RenderContext.of_document(self)
+
+    @classmethod
+    def load(cls, source) -> Document:
+        """A `Document` from a dict, JSON text or a path (a string or a
+        `pathlib` path) to a JSON file, gzipped if its name ends in `.gz`
+        (a `Document` is returned as it is)."""
+        if isinstance(source, Document):
+            return source
+        if isinstance(source, dict):
+            return cls(source)
+        return cls(read_json(source))
+
+    @property
+    def classes(self) -> list[dict]:
+        """The classes of operators (one per field content and number of
+        derivatives)."""
         return self.doc["classes"]
 
     @property
-    def tensors(self):
+    def tensors(self) -> dict:
+        """The document's tensor table."""
         return self.doc["tensors"]
 
-    def operators(self):
+    def operators(self) -> Iterator[tuple[dict, dict]]:
+        """(class, operator) for every operator of the document."""
         for cls in self.classes:
             for op in cls["operators"]:
                 yield cls, op
 
-    def count(self):
-        return sum(len(cls["operators"]) for cls in self.classes)
+    @staticmethod
+    def _multiplicity(op):
+        """2 for an operator that stands for itself and its hermitian
+        conjugate (a `pair` of a class that is its own conjugate, written
+        once), else 1."""
+        hermiticity = op.get("hermiticity") or {}
+        return 2 if hermiticity.get("kind") == "pair" and "conjugate" in hermiticity else 1
 
-    def count_parameters(self):
-        return sum(op["coefficient"]["n_components"] for _, op in self.operators())
+    def count(self, flavors=False, by_class=False):
+        """The number of operators, as the `count` of the basis in $d$
+        dimensions: an operator and its hermitian conjugate count as two,
+        also when the document writes them once, as $O + \\text{h.c.}$ (the
+        entries of the document are `operators()`). `flavors`: the number
+        of independent flavor components of the operators instead, which
+        is the number of real parameters. `by_class`: the numbers of each
+        class, {`class_header`: number}. A document with 4D relations has
+        all the operators of the Green's basis in $d$ dimensions, also
+        those that are not independent in 4D."""
+        counts = [
+            sum(
+                self._multiplicity(op) * (op["coefficient"]["n_components"] if flavors else 1)
+                for op in cls["operators"]
+            )
+            for cls in self.classes
+        ]
+        if not by_class:
+            return sum(counts)
+        out = {}
+        for cls, count in zip(self.classes, counts):  # classes with one header add up
+            header = self.class_header(cls)
+            out[header] = out.get(header, 0) + count
+        return out
 
-    def validate(self):
+    def count_parameters(self) -> int:
+        """@private The old name of `count(flavors=True)`."""
+        return self.count(flavors=True)
+
+    def counts(self) -> dict[str, int]:
+        """@private The old name of `count(by_class=True)`."""
+        return self.count(by_class=True)
+
+    def parameter_counts(self) -> dict[str, int]:
+        """@private The old name of `count(flavors=True, by_class=True)`."""
+        return self.count(flavors=True, by_class=True)
+
+    def validate(self) -> list[str]:
+        """Schema and semantic errors of the document (see `validate`)."""
         return validate(self.doc)
 
-    def expressions(self, printer=None):
+    def expressions(self, printer=None) -> list[tuple[str, str]]:
         """[(operator text, flavor symmetry text)] of all operators."""
         from basisgen.printers import TextPrinter
 
@@ -2155,10 +2747,11 @@ class Document:
             for _, op in self.operators()
         ]
 
-    def class_header(self, cls):
+    def class_header(self, cls) -> str:
+        """Text of a class's field content and derivatives, e.g. `H H* D^2`."""
         content = " ".join(
             "{}{}{}".format(
-                self.context.display[item["field"]],
+                self.context.header[item["field"]],
                 "*" if item["conjugate"] else "",
                 "^{}".format(item["multiplicity"]) if item["multiplicity"] > 1 else "",
             )
@@ -2167,16 +2760,29 @@ class Document:
         n = cls["n_derivatives"]
         return content + {0: "", 1: " D"}.get(n, " D^{}".format(n))
 
-    def to_text(self, printer=None):
+    @property
+    def four_dimensional(self) -> bool:
+        """Whether the operators have their 4D relations (the document of
+        `basisgen.EFT.green_basis_4D` or `basisgen.EFT.on_shell_basis`)."""
+        return "four_dimensional" in self.doc.get("options", {})
+
+    def to_text(self, printer=None) -> str:
+        """The operators of each class as text, `pair` operators with
+        `+ h.c.` and the flavor symmetry of their coefficients. With 4D
+        relations, the operators are named by their coefficients, and each
+        relation follows its operator."""
         from basisgen.printers import TextPrinter
 
         printer = printer or TextPrinter()
         blocks = []
         for cls in self.classes:
+            names = _operator_names(cls)
             lines = ["== {} ==".format(self.class_header(cls))]
             for op in cls["operators"]:
                 kept, conjugate = _pair_role(op)
                 line = "   " + render_operator(op, printer, self.context)
+                if self.four_dimensional:
+                    line = "   {}: {}".format(op["coefficient"]["name"], line.lstrip())
                 if kept:
                     line += " + h.c."
                 symmetry = symmetry_text(op["coefficient"])
@@ -2185,31 +2791,209 @@ class Document:
                 if conjugate:
                     line += "   (the h.c. of a kept operator)"
                 lines.append(line)
+                lines += ["      " + text for text in _relation_texts(op, names)]
             blocks.append("\n".join(lines))
         return "\n\n".join(blocks)
 
-    def to_latex(self):
+    def to_latex(self) -> str:
+        """As `to_text`, in LaTeX (the names and 4D relations in comments):
+        the lines of one `align*` or `gather*` environment, the classes
+        separated by a line with `%`."""
         from basisgen.printers import LatexPrinter
 
         printer = LatexPrinter()
         blocks = []
         for cls in self.classes:
-            lines = ["%% == {} ==".format(self.class_header(cls))]
+            names = _operator_names(cls)
+            lines = ["% == {} ==".format(self.class_header(cls))]
             for op in cls["operators"]:
                 kept, conjugate = _pair_role(op)
                 line = render_operator(op, printer, self.context)
                 line += (r" + \mathrm{h.c.}" if kept else "") + r" \\"
+                if self.four_dimensional:
+                    line += "  % " + op["coefficient"]["name"]
                 symmetry = symmetry_text(op["coefficient"])
                 if symmetry:
                     line += "  % flavor symmetry: " + symmetry
                 if conjugate:
                     line += "  % the h.c. of a kept operator"
                 lines.append(line)
+                lines += ["%   " + text for text in _relation_texts(op, names)]
             blocks.append("\n".join(lines))
-        return "\n\n".join(blocks)
+        return "\n%\n".join(blocks)  # no blank line: one environment holds it all
 
-    def to_json(self, indent=None):
+    def to_json(self, indent=None) -> str:
+        """The document as JSON text."""
         return json.dumps(self.doc, indent=indent, ensure_ascii=False)
+
+    def save(self, path, indent=None) -> None:
+        """Write the document to a JSON file, in UTF-8, gzipped if its
+        name ends in `.gz` (`load` reads it)."""
+        write_text(path, self.to_json(indent))
+
+    def _with_theory(self, theory):
+        """A new document with `theory`, sharing nothing with this one."""
+        return Document(copy.deepcopy(dict(self, theory=theory)))
+
+    def canonical_theory(self, masses=None, majorana=(), complete=False) -> Document:
+        r"""The document with the general theory of its operators (the UV
+        theory of a matching problem): canonical kinetic terms, the mass
+        terms of the fields in `masses`, and a free coupling `lam...` for
+        every other operator, with the flavor indices of the operator.
+        The couplings of the operators above dimension four are declared
+        Wilson coefficients.
+
+        - `masses`: {field: mass parameter}, the fields given as `Field`s
+          or by name; the flavors of a field share its mass. The other
+          fields are massless.
+        - `majorana`: chiral fermions (gauge singlets) that are Majorana
+          fermions, whose mass $M$ in `masses` is
+          $-\frac{1}{2} M\, (N^T C N + \text{h.c.})$.
+        - `complete`: the fields are taken in their mass basis, so
+          tadpoles, the quadratic terms that mix two fields, Majorana and
+          $\gamma_5$ masses, and the mass terms of the fields without a
+          mass are left out. With `complete`, each of them gets a free
+          coupling too (the general theory, closed under
+          renormalization).
+
+        For a document with hermitian operators (the default of the bases
+        modulo total derivatives and statistics)."""
+        from basisgen.theory import canonical_theory
+
+        names = _by_name({field: True for field in majorana}, self)
+        return self._with_theory(canonical_theory(
+            self, _by_name(masses, self, "mass"), renormalizable=False, complete=complete,
+            majorana=list(names),
+        ))
+
+    def free_theory(self, masses=None) -> Document:
+        """The document with a free coefficient `alpha...` for every
+        operator, with the flavor indices of the operator: the theory of
+        an EFT (as the EFT of a matching problem), all of them Wilson
+        coefficients. The kinetic and mass operators have free
+        coefficients too: `masses` ({field: mass parameter}, the fields
+        given as `Field`s or by name) only names the masses of the
+        particles.
+
+        For a document with hermitian operators (the default of the bases
+        modulo total derivatives and statistics)."""
+        from basisgen.theory import free_theory
+
+        return self._with_theory(free_theory(self, masses=_by_name(masses, self, "mass")))
+
+    def _theory(self):
+        theory = self.get("theory")
+        if theory is None:
+            raise ValueError(
+                "the document has no theory: make one with canonical_theory or free_theory"
+            )
+        return theory
+
+    def parameters(self) -> list[str]:
+        """The names of the parameters of the theory of the document: its
+        masses and its couplings or Wilson coefficients."""
+        return [parameter["name"] for parameter in self._theory()["parameters"]]
+
+    def edit(self, names=None, zero=None, baryon=None) -> Document:
+        """The document with its theory edited: `names` ({parameter: new
+        name}) renames parameters, `zero` (a list of parameters) sets them
+        to zero, and `baryon` ({field: baryon number}, the fields given as
+        `Field`s or by name; the others have 0) drops the terms that
+        violate baryon number. They are applied in the order `baryon`,
+        `zero`, `names`, on the document as it is: the parameters are
+        named as `parameters` gives them."""
+        from basisgen.theory import edited_theory
+
+        self._theory()
+        return self._with_theory(edited_theory(
+            self, names=names, zero=zero, baryon=_by_name(baryon, self, "baryon number") or None
+        ))
+
+    def feynrules_files(self, name) -> dict[str, str]:
+        """{file name: text} of the theory of the document as a plain
+        FeynRules model named `name`: `NAME.fr`, and `NAME_operators.json`
+        with the operator behind each coefficient."""
+        from basisgen.feynrules import ModelWriter
+
+        self._theory()
+        return ModelWriter(dict(self), name).files()
+
+    def __str__(self):
+        return self.to_text()
+
+    def __repr__(self):
+        theory = self.get("theory")
+        from basisgen.eft import _amount
+        return "<Document: {}{}>".format(
+            _amount(self.count(), "operator", len(self.classes)),
+            "" if theory is None else ", a theory with {} parameters".format(
+                len(theory["parameters"])
+            ),
+        )
+
+
+def _operator_names(cls):
+    """{operator id: coefficient name} of a class."""
+    return {op["id"]: op["coefficient"]["name"] for op in cls["operators"]}
+
+
+def _combination_text(terms, names):
+    """Text of sum factor O, e.g. `-1/2 a_1 + i/2 a_2†`; `0` if empty."""
+    out = ""
+    for term in terms:
+        value = sp.sympify(parse_exact(term["factor"]))
+        name = names[term["operator"]] + ("†" if term["conjugate"] else "")
+        negative = value.could_extract_minus_sign()
+        magnitude = -value if negative else value
+        text = name if magnitude == 1 else "{} {}".format(number_text(magnitude), name)
+        sign = "-" if negative else "+"
+        out += " {} {}".format(sign, text) if out else ("-" if negative else "") + text
+    return out or "0"
+
+
+def _relation_texts(op, names):
+    """The 4D relations of an operator (its annotations), as text: e.g.
+    `4D: a_3 = -1/2 a_1`, `4D [p r: sym]: a_4 = 0`, and whether it is
+    its on-shell relations, modulo operators proportional to the free
+    equations of motion: `on-shell: a_3 = 2 a_1 + EOM`, `on-shell: a_4 =
+    EOM` (not those that are a 4D relation of the same shapes)."""
+    annotation = (op.get("annotations") or {}).get("four_dimensional")
+    if not annotation:
+        return []
+    groups = op["coefficient"]["symmetry"]["groups"]
+    name = op["coefficient"]["name"]
+
+    def shapes_text(shapes):
+        if not groups:
+            return ""
+        return " [{}]".format(symmetry_text({"symmetry": {
+            "groups": groups, "shapes": [shapes], "complete": True,
+        }}))
+
+    in_4d = {
+        (key, json.dumps(relation, sort_keys=True))
+        for key in ("relations", "conjugate_relations")
+        for relation in annotation.get(key, [])
+    }
+    out = []
+    for key, suffix, label in (
+        ("relations", "", "4D"),
+        ("conjugate_relations", "†", "4D"),
+        ("on_shell_relations", "", "on-shell"),
+        ("on_shell_conjugate_relations", "†", "on-shell"),
+    ):
+        for relation in annotation.get(key, []):
+            if label == "on-shell" and (
+                key.replace("on_shell_", ""), json.dumps(relation, sort_keys=True)
+            ) in in_4d:
+                continue
+            combination = _combination_text(relation["terms"], names)
+            if label == "on-shell":
+                combination = combination + " + EOM" if relation["terms"] else "EOM"
+            out.append("{}{}: {}{} = {}".format(
+                label, shapes_text(relation["shapes"]), name, suffix, combination
+            ))
+    return out
 
 
 def _pair_role(op):
@@ -2220,19 +3004,6 @@ def _pair_role(op):
         return False, False
     keep = hermiticity.get("keep", True)
     return keep, not keep
-
-
-def from_document(source):
-    """A `Document` from a dict, JSON text or a path to a JSON file."""
-    if isinstance(source, Document):
-        return source
-    if isinstance(source, dict):
-        return Document(source)
-    if isinstance(source, pathlib.Path) or (
-        isinstance(source, str) and not source.lstrip().startswith("{")
-    ):
-        source = pathlib.Path(source).read_text()
-    return Document(json.loads(source))
 
 
 # Invariance of the tensor table
@@ -2302,7 +3073,7 @@ def _varies(values, acting):
     return not all(vanishes(value) for value in variation.values())
 
 
-def invariance_errors(doc):
+def invariance_errors(doc) -> list[str]:
     """Tensors of the table that are not invariant under the generators of
     the document's representations."""
     reps = {rep["id"]: rep for rep in doc["model"]["representations"]}
@@ -2355,10 +3126,17 @@ def used_tensors(doc):
     return used
 
 
-def select_classes(doc, keep):
+def select_classes(doc, keep) -> dict:
     """A copy of `doc` with the classes for which `keep(cls)` holds, and
     only the tensors they (or the representations) use."""
     out = dict(doc, classes=[cls for cls in doc["classes"] if keep(cls)])
     used = used_tensors(out)
     out["tensors"] = {name: t for name, t in doc["tensors"].items() if name in used}
     return out
+
+
+__all__ = [
+    "Document", "to_document", "validate", "schema_errors", "check_semantics",
+    "invariance_errors", "select_classes", "exact", "parse_exact", "FORMAT", "VERSION",
+    "global_gauge_ids",
+]

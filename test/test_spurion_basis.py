@@ -11,7 +11,8 @@ from collections import defaultdict
 from fractions import Fraction
 from unittest import mock
 
-from basisgen import EFT, Field, algebra, fermion, irrep, smeft
+from basisgen import EFT, Field, algebra, fermion, irrep
+from basisgen import standard_model as sm
 from basisgen import feynrules
 from basisgen.counterterms import (
     add_counterterms,
@@ -25,7 +26,7 @@ from basisgen.feynrules import Conventions, ModelWriter, TermWriter, _Symbols
 from basisgen.ibp import ContentReduction
 from basisgen.lorentz import spinor_type
 from basisgen.optional_sympy_import import sp
-from basisgen.serialization import check_semantics, from_document, parse_exact, to_document, validate
+from basisgen.serialization import Document, check_semantics, parse_exact, to_document, validate
 from basisgen.theory import canonical_theory
 
 from test.feynrules_eval import FieldStore, evaluate_monomial
@@ -49,7 +50,18 @@ def run_wolfram(directory, code, timeout):
 
 
 def renamed_counts(basis, suffix):
-    return {(name.replace(suffix, ""), n): count for (name, n), count in counts(basis).items()}
+    """The counts by class, with the spurion gauge fields (`W_psi`) named as
+    the gauge fields at Omega = 1 are in the headers (`W_μ`)."""
+    return {(name.replace(suffix, "_μ"), n): count for (name, n), count in counts(basis).items()}
+
+
+def renamed_text(text, suffix):
+    """The text of a spurion basis with its gauge fields (`W_psi`) named as
+    those at Omega = 1: `W`, and `W_μ` in the headers of the classes."""
+    return "\n".join(
+        line.replace(suffix, "_μ" if line.startswith("==") else "")
+        for line in text.split("\n")
+    )
 
 
 def model_with_spurions(eft, max_dimension, masses):
@@ -78,7 +90,7 @@ class TestSpurionGaugeFields(unittest.TestCase):
     def test_standard_model(self):
         """Ten spurion gauge fields: one per factor under which each
         fermion is charged."""
-        fields, _ = spurion_gauge_fields(smeft.smeft())
+        fields, _ = spurion_gauge_fields(sm.smeft(1))
         self.assertEqual(
             [field.name for field in fields],
             ["G_Q", "W_Q", "B_Q", "G_u", "B_u", "G_d", "B_d", "W_l", "B_l", "B_e"],
@@ -88,9 +100,11 @@ class TestSpurionGaugeFields(unittest.TestCase):
         """Two non-zero charges: one combination, sum_j g_j q_j B_j."""
         psi = Field("psi", None, irrep("SU2", "0"), [1, 2], fermion, Fraction(3, 2), lorentz=spinor_type("L"))
         chi = Field("chi", None, irrep("SU2", "1"), [0, 0], fermion, Fraction(3, 2), lorentz=spinor_type("R"))
-        eft = EFT(algebra("SU2"), [psi, psi.conjugate, chi, chi.conjugate])
+        strengths = [Field.strength_tensor(name, irrep("SU2", labels), [0, 0])
+                     for name, labels in [("W", "2"), ("B1", "0"), ("B2", "0")]]
+        eft = EFT(algebra("SU2"), [psi, psi.conjugate, chi, chi.conjugate] + strengths)
         fields, record = spurion_gauge_fields(eft)
-        self.assertEqual([field.name for field in fields], ["U1_psi", "SU2_chi"])
+        self.assertEqual([field.name for field in fields], ["U1_psi", "W_chi"])
         self.assertEqual(record[0]["abelian_charges"], {"U1_1": "1", "U1_2": "2"})
         self.assertIsNone(fields[0].gauge_factor)
         doc = spurion_basis(eft, 2, spurion_fields=[psi]).to_document()
@@ -99,16 +113,16 @@ class TestSpurionGaugeFields(unittest.TestCase):
         (op,) = [op for cls in doc["classes"] for op in cls["operators"]]
         self.assertEqual(
             TermWriter(doc, conventions).operator(op, _Symbols(), factor=""),
-            "(gU11*VU11[mu1] + (2)*gU12*VU12[mu1])*(gU11*VU11[mu1] + (2)*gU12*VU12[mu1])",
+            "(gU11*B1[mu1] + (2)*gU12*B2[mu1])*(gU11*B1[mu1] + (2)*gU12*B2[mu1])",
         )
 
     def test_spurion_fields(self):
         """Spurions of the chosen fields only; a field given conjugated."""
-        eft = smeft.smeft()
-        fields, _ = spurion_gauge_fields(eft, [smeft.ec()])
+        eft = sm.smeft(1)
+        fields, _ = spurion_gauge_fields(eft, [sm.ec(1)])
         self.assertEqual([field.name for field in fields], ["B_e"])
-        basis = spurion_basis(eft, 2, spurion_fields=[smeft.e()])
-        self.assertEqual(counts(basis), {("(B_e)^2", 0): 1})
+        basis = spurion_basis(eft, 2, spurion_fields=[sm.e(1)])
+        self.assertEqual(counts(basis), {("B_e^2", 0): 1})
 
 
 class TestToy(unittest.TestCase):
@@ -116,7 +130,7 @@ class TestToy(unittest.TestCase):
     renamed gauge fields."""
 
     def test_counts(self):
-        for d, expected in [(2, 2), (3, 2), (4, 26)]:
+        for d, expected in [(2, 2), (3, 2), (4, 25)]:
             with self.subTest(d=d):
                 spurions, reference = spurion_basis(toy_eft(), d), counterterm_basis(toy_eft(), d)
                 self.assertEqual(spurions.count(), expected)
@@ -128,7 +142,7 @@ class TestToy(unittest.TestCase):
         self.assertEqual(validate(spurions), [])
         self.assertEqual(check_semantics(spurions), [])
         self.assertEqual(
-            spurion_basis(toy_eft(), 4).to_text().replace("_psi", ""),
+            renamed_text(spurion_basis(toy_eft(), 4).to_text(), "_psi"),
             counterterm_basis(toy_eft(), 4).to_text(),
         )
         renamed = [
@@ -150,7 +164,7 @@ class TestToy(unittest.TestCase):
 
 
 # Spurion gauge fields of the SM
-SM_SPURIONS = {field.name: field for field in spurion_gauge_fields(smeft.smeft())[0]}
+SM_SPURIONS = {field.name: field for field in spurion_gauge_fields(sm.smeft(1))[0]}
 
 
 class TestOracle(unittest.TestCase):
@@ -163,7 +177,7 @@ class TestOracle(unittest.TestCase):
 
     def cases(self):
         f = SM_SPURIONS
-        phi, phic, Q, Qc = smeft.phi, smeft.phic, smeft.Q(), smeft.Qc()
+        phi, phic, Q, Qc = sm.phi, sm.phic, sm.Q(1), sm.Qc(1)
         return [
             (f["W_Q"] * f["W_l"], 0, 1, 1, 1),
             (f["W_Q"] * f["W_l"], 2, 1, 1, 1),
@@ -178,7 +192,7 @@ class TestOracle(unittest.TestCase):
             (f["W_Q"] ** 2 * f["W_l"], 1, 1, 1, 1),
             # eps W_Q W_Q W_l W_l, eps W W_Q W_l and eps B_Q B_u B_d B_e
             (f["W_Q"] ** 2 * f["W_l"] ** 2, 0, 6, 6, 5),
-            (smeft.W * f["W_Q"] * f["W_l"], 0, 2, 2, 1),
+            (sm.W * f["W_Q"] * f["W_l"], 0, 2, 2, 1),
             (f["B_Q"] * f["B_u"] * f["B_d"] * f["B_e"], 0, 4, 4, 3),
         ]
 
@@ -324,24 +338,24 @@ class TestIdentityLimit(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        eft = smeft.smeft()
+        eft = sm.smeft(1)
         cls.spurions = spurion_basis(eft, 4)
         cls.reference = counterterm_basis(eft, 4)
         cls.limit = identity_limit(cls.spurions, cls.reference)
 
     def test_toy_is_a_renaming(self):
         limit = identity_limit(spurion_basis(toy_eft(), 4), counterterm_basis(toy_eft(), 4))
-        self.assertEqual(len(limit), 26)
+        self.assertEqual(len(limit), 25)
         for (operator, n, shapes, representative), image in limit.items():
             ((target, value),) = image.items()
-            self.assertEqual(str(target[0]), str(operator).replace("_psi", ""))
+            self.assertEqual(str(target[0]), str(operator).replace("_psi", "_μ"))
             self.assertEqual((target[1], target[2], target[3], value), (n, shapes, representative, 1))
 
     def test_span(self):
-        """The images of the 1325 spurion operators span the 53 (3 at d = 2)
+        """The images of the 1320 spurion operators span the 51 (3 at d = 2)
         operators of the Omega = 1 basis, content by content."""
-        self.assertEqual((self.spurions.count(), self.reference.count()), (1325, 53))
-        self.assertEqual(len(self.limit), 1325)
+        self.assertEqual((self.spurions.count(), self.reference.count()), (1320, 51))
+        self.assertEqual(len(self.limit), 1320)
         images = defaultdict(list)
         for image in self.limit.values():
             for target in {key[:3] for key in image}:
@@ -358,7 +372,7 @@ class TestIdentityLimit(unittest.TestCase):
                 total += len(sector.representatives)
                 if operator.dimension + n == 2:
                     d2 += len(sector.representatives)
-        self.assertEqual((total, d2), (53, 3))
+        self.assertEqual((total, d2), (51, 3))
 
     def test_values(self):
         """4D check of the map on the bosonic contents without derivatives
@@ -397,11 +411,22 @@ class TestIdentityLimit(unittest.TestCase):
                 total += complex(parse_exact(term["factor"])) * evaluate_monomial(monomial, doc, store)[1]
             return total
 
+        def chern_simons(operator):
+            """F A^(i) A^(j): its image is modulo the total derivative
+            eps f F A A (`chern_simons_relations`), not zero pointwise."""
+            kinds = [field.lorentz for field in operator.content.elements()]
+            return (
+                sum(kind.is_field_strength for kind in kinds) == 1
+                and sum(kind.is_gauge_field for kind in kinds) == 2 == len(kinds) - 1
+            )
+
         sources, targets = operators(self.spurions, spurions), operators(self.reference, reference)
         checked = 0
         for key, image in self.limit.items():
             operator, n = key[:2]
             if n or any(field.statistics.name == "FERMION" for field in operator.content):
+                continue
+            if chern_simons(operator):
                 continue
             expected = sum(complex(v) * value(targets[k], reference, {}) for k, v in image.items())
             actual = value(sources[key], spurions, renamed)
@@ -431,9 +456,9 @@ class TestDocument(unittest.TestCase):
         self.assertIn("(D_mu g_i) g_i^-1", record["definition"])
 
     def test_standard_model(self):
-        doc = spurion_basis(smeft.smeft(), 4).to_document()
+        doc = spurion_basis(sm.smeft(1), 4).to_document()
         self.assertEqual((validate(doc), check_semantics(doc)), ([], []))
-        self.assertEqual(sum(len(cls["operators"]) for cls in doc["classes"]), 1325)
+        self.assertEqual(sum(len(cls["operators"]) for cls in doc["classes"]), 1320)
 
 
 class TestWriters(unittest.TestCase):
@@ -492,7 +517,7 @@ class TestWriters(unittest.TestCase):
     def test_standard_model_round_trips(self):
         """Ten spurion gauge fields as background classes (in the identity
         mode the spurions of a factor are one field: no round trip)."""
-        merged = model_with_spurions(smeft.smeft(), 4, {"phi": "MH"})[2]
+        merged = model_with_spurions(sm.smeft(1), 4, {"phi": "MH"})[2]
         conventions = Conventions.generic(merged)
         self.assertEqual(len(conventions.backgrounds), 10)
         self.assertEqual(round_trip_errors(merged, conventions)[:3], [])
@@ -581,11 +606,24 @@ class TestOmega(unittest.TestCase):
         self.assertIs(self.generic["options"]["counterterms"]["unitary"], False)
         self.assertEqual(validate(self.generic), [])
         self.assertEqual(record["omegas"], [{"field": "Omegapsi", "spurion": "psi", "global_index": "H_psi"}])
-        # the same operators: ids and coefficients
+        # the same operators: ids and coefficients; the classes of the same
+        # content in Omega are merged, with their operators in order
         self.assertEqual(
-            [op["id"] for cls in doc["classes"] for op in cls["operators"]],
-            [op["id"] for cls in self.spurions["classes"] for op in cls["operators"]],
+            sorted(op["id"] for cls in doc["classes"] for op in cls["operators"]),
+            sorted(op["id"] for cls in self.spurions["classes"] for op in cls["operators"]),
         )
+        for form in (doc, self.generic):
+            document = Document(form)
+            headers = [document.class_header(cls) for cls in form["classes"]]
+            self.assertEqual(len(headers), len(set(headers)))
+            self.assertEqual(sum(document.count(by_class=True).values()), document.count())
+            self.assertEqual(document.count(), Document(self.spurions).count())
+        positions = {
+            op["id"]: n for n, op in enumerate(op for cls in self.spurions["classes"] for op in cls["operators"])
+        }
+        for cls in doc["classes"]:
+            numbers = [positions[op["id"]] for op in cls["operators"]]
+            self.assertEqual(numbers, sorted(numbers))
         couplings = {
             op["coefficient"]["name"]: op.get("couplings")
             for cls in doc["classes"] for op in cls["operators"]
@@ -600,7 +638,7 @@ class TestOmega(unittest.TestCase):
     def test_text(self):
         """B_psi_mu B_psi^mu = (i tr M)^2 / g'^2 with M = (D Omega) Omega^dagger
         (unitary), or with its anti-hermitian part K (generic)."""
-        texts = from_document(self.doc).to_text()
+        texts = Document.load(self.doc).to_text()
         self.assertIn(
             "g_U1^-2 (-D_μ Omega_psi[o1,k1] Omega_psi*[o1,k1] D^μ Omega_psi[o2,k2] Omega_psi*[o2,k2])",
             texts,
@@ -610,9 +648,9 @@ class TestOmega(unittest.TestCase):
             "+ 1/4 Omega_psi[o1,k1] D_μ Omega_psi*[o1,k1] D^μ Omega_psi[o2,k2] Omega_psi*[o2,k2] "
             "+ 1/4 D_μ Omega_psi[o1,k1] Omega_psi*[o1,k1] Omega_psi[o2,k2] D^μ Omega_psi*[o2,k2] "
             "- 1/4 D_μ Omega_psi[o1,k1] Omega_psi*[o1,k1] D^μ Omega_psi[o2,k2] Omega_psi*[o2,k2])",
-            from_document(self.generic).to_text(),
+            Document.load(self.generic).to_text(),
         )
-        latex = from_document(self.doc).to_latex()
+        latex = Document.load(self.doc).to_latex()
         self.assertIn(r"g_{\mathrm{U1}}^{-2}", latex)
 
     def test_unitary_form(self):
@@ -626,7 +664,7 @@ class TestOmega(unittest.TestCase):
             if slot["field"] == "Omegapsi" and not slot["conjugate"] and not slot.get("derivatives")
         ]
         self.assertEqual(underived, [])
-        self.assertEqual((len(terms(self.doc)), len(terms(self.generic))), (40, 180))
+        self.assertEqual((len(terms(self.doc)), len(terms(self.generic))), (39, 176))
 
     def test_values(self):
         """With a concrete unitary Omega(x) and backgrounds (`omega_eval`),
@@ -673,8 +711,10 @@ class TestOmega(unittest.TestCase):
             store_omega.cache[("Omegapsi", True, None, n, None)] = jets.conj()
         g = {"SU2": configuration.g, "U1": configuration.gp}
         errors = []
-        for cls_a, cls_omega in zip(self.spurions["classes"], doc["classes"]):
-            for op_a, op_omega in zip(cls_a["operators"], cls_omega["operators"]):
+        omega_operators = {op["id"]: op for cls in doc["classes"] for op in cls["operators"]}
+        for cls_a in self.spurions["classes"]:
+            for op_a in cls_a["operators"]:
+                op_omega = omega_operators[op_a["id"]]
                 _, expected = evaluate_operator(op_a, self.spurions, store_a)
                 _, actual = evaluate_operator(op_omega, doc, store_omega)
                 for name, power in op_omega.get("couplings", {}).items():
@@ -684,7 +724,7 @@ class TestOmega(unittest.TestCase):
         return errors
 
     def test_standard_model(self):
-        doc = self.omega_document(spurion_basis(smeft.smeft(), 4).to_document())
+        doc = self.omega_document(spurion_basis(sm.smeft(1), 4).to_document())
         self.assertEqual(check_semantics(doc), [])  # (the schema is checked on the toy: slow)
         omegas = {field["name"]: field for field in doc["model"]["fields"] if "spurion" in field}
         self.assertEqual(sorted(omegas), ["OmegaQ", "Omegad", "Omegae", "Omegal", "Omegau"])
@@ -703,7 +743,7 @@ class TestOmega(unittest.TestCase):
         def small(cls):
             return sum(item["multiplicity"] for item in cls["content"] if item["field"].startswith("Omega")) <= 4
 
-        for eft, masses in [(toy_eft(), {"H": "MH"}), (smeft.smeft(), {"phi": "MH"})]:
+        for eft, masses in [(toy_eft(), {"H": "MH"}), (sm.smeft(1), {"phi": "MH"})]:
             doc = to_document(eft.explicit_operators(4, ibp=True), hermiticity=True)
             doc["theory"] = canonical_theory(doc, masses=masses)
             counterterms = self.omega_document(spurion_basis(eft, 4).to_document())

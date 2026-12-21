@@ -2,7 +2,7 @@
 
 from fractions import Fraction
 
-from basisgen import EFT, Field, Operator, L_spinor, R_spinor, algebra, boson, fermion, irrep, scalar, vector
+from basisgen import EFT, Field, FieldContent, L_spinor, R_spinor, algebra, boson, fermion, irrep, scalar, vector
 from basisgen.explicit import SlotList
 from basisgen.lorentz import Chirality, spinor_type
 
@@ -89,9 +89,9 @@ def typed_slot_list(spec):
 
 
 def typed_operator(content, flavors=1):
-    """Operator (field content) of {typed name: multiplicity}."""
+    """Field content of {typed name: multiplicity}."""
     fields = _typed_fields(list(content), flavors)
-    return Operator({fields[name]: multiplicity for name, multiplicity in content.items()})
+    return FieldContent({fields[name]: multiplicity for name, multiplicity in content.items()})
 
 
 def content_id(content, n_derivatives=0):

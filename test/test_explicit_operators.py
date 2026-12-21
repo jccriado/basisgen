@@ -3,14 +3,14 @@ import unittest
 from fractions import Fraction
 
 import basisgen as bg
-from basisgen import smeft
+from basisgen import standard_model as sm
 from basisgen.coefficients import irrep_basis_labels
 from basisgen.explicit import Scheme, SlotList, slot_lists
 from basisgen.explicit_basis import slot_list_operators
 from basisgen import gauge_structures as gs
 from basisgen.gauge_structures import GaugeSpace, gauge_structures
 from basisgen.optional_sympy_import import sp
-from basisgen.smeft import B, G, W
+from basisgen.standard_model import B, G, W
 from basisgen.statistics_reduction import (
     StatisticsReduction,
     gl_dimension,
@@ -20,7 +20,7 @@ from basisgen.statistics_reduction import (
 
 from test.lorentz4d import count_4d_with_statistics, v1_count_with_statistics
 
-l, l3, phi = smeft.L(), smeft.L(3), smeft.phi
+l, l3, phi = sm.L(1), sm.L(3), sm.phi
 
 
 class TestSingletCoefficients(unittest.TestCase):
@@ -232,21 +232,21 @@ class TestAgainstV1(unittest.TestCase):
                     self.assertEqual(ours, v1_count_with_statistics(operator, n))
 
     def test_smeft_dimension_6(self):
-        self.check(smeft.smeft(1), 6)
+        self.check(sm.smeft(1), 6)
 
     def test_smeft_dimension_6_three_flavors(self):
-        self.check(smeft.smeft(3), 6)
+        self.check(sm.smeft(3), 6)
 
 
 class TestExplicitBasis(unittest.TestCase):
     def test_dimension_5(self):
-        basis = smeft.smeft(1).explicit_operators(5, ignore_lower_dimension=True)
+        basis = sm.smeft(1).explicit_operators(5, ignore_lower_dimension=True)
         self.assertEqual(basis.count(), 2)  # Weinberg and its conjugate
-        basis = smeft.smeft(3).explicit_operators(5, ignore_lower_dimension=True)
-        self.assertEqual(basis.count_parameters(), 12)
+        basis = sm.smeft(3).explicit_operators(5, ignore_lower_dimension=True)
+        self.assertEqual(basis.count(flavors=True), 12)
 
     def test_without_statistics(self):
-        basis = smeft.smeft(1).explicit_operators(
+        basis = sm.smeft(1).explicit_operators(
             5, ignore_lower_dimension=True, reduce_statistics=False
         )
         self.assertEqual(basis.count(), 4)
@@ -256,14 +256,14 @@ class TestExplicitBasis(unittest.TestCase):
         without flavor index (and without flavor symmetry)."""
 
         def weinberg(number_of_flavors, **options):
-            basis = smeft.smeft(number_of_flavors).explicit_operators(
+            basis = sm.smeft(number_of_flavors).explicit_operators(
                 5, ignore_lower_dimension=True, **options
             )
             return basis.to_text() + "\n" + basis.to_latex()
 
         text = weinberg(1)
         self.assertIn("(l[k]^T C P_L l[l]) phi[i] phi[j] ε_ik ε_jl\n", text)
-        self.assertIn(r"\left({l^{k}}^{T} C P_{L} {l^{l}}\right) {phi^{i}}", text)
+        self.assertIn(r"\left((l^{k})^{T} C P_{L} l^{l}\right) \phi^{i}", text)
 
         text = weinberg(1, reduce_statistics=False)  # slots told apart by flavor
         self.assertIn("(l[s,k]^T C P_L l[t,l]) phi[p,i] phi[r,j] ε_ik ε_jl", text)

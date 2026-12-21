@@ -183,6 +183,10 @@
                   "algebra": {
                     "type": "string",
                     "pattern": "^[A-G][0-9]+$"
+                  },
+                  "global": {
+                    "description": "A global symmetry: no field strength (nor gauge field) of the factor among the fields. Absent for a gauge factor.",
+                    "const": true
                   }
                 }
               }
@@ -198,6 +202,10 @@
                 "properties": {
                   "id": {
                     "$ref": "#/$defs/identifier"
+                  },
+                  "global": {
+                    "description": "A global U(1): fewer abelian field strengths among the fields than its position (the n-th abelian field strength is that of the n-th U(1)), and no gauge field of it. Absent for a gauge U(1).",
+                    "const": true
                   }
                 }
               }
@@ -570,6 +578,25 @@
         "hermiticity": {
           "type": "boolean"
         },
+        "four_dimensional": {
+          "description": "Present when the operators have their 4D relations in their annotations: the sign of epsilon^0123 they use (gamma5 = I gamma^0 gamma^1 gamma^2 gamma^3); on_shell: the annotations also have the relations modulo the free equations of motion, which choose an on-shell basis.",
+          "type": "object",
+          "required": [
+            "epsilon_0123"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "epsilon_0123": {
+              "enum": [
+                1,
+                -1
+              ]
+            },
+            "on_shell": {
+              "type": "boolean"
+            }
+          }
+        },
         "counterterms": {
           "description": "For a basis of BMHV counterterms: its kind (bmhv_counterterms at Omega = 1, bmhv_spurion_counterterms at generic Omega), the spurion-carrying fields and the formal gauge fields (name, factor and, for a combination of U(1)s, its coefficients; for spurion gauge fields, the spurion field and the abelian charges).",
           "type": "object"
@@ -775,8 +802,44 @@
           }
         },
         "annotations": {
-          "description": "Optional derived data, e.g. {'4d_redundant': true}.",
-          "type": "object"
+          "description": "Optional derived data.",
+          "type": "object",
+          "properties": {
+            "four_dimensional": {
+              "description": "The operator's 4D relations (options.four_dimensional): in the flavor shapes of each relation, the operator equals the combination of the earlier operators of its class (and their conjugates) in 4D, modulo total derivatives; in its other shapes it is independent. conjugate_relations: the same for the conjugate of a 'pair' operator of a self-conjugate class, by the shapes of the conjugate. on_shell_relations and on_shell_conjugate_relations (with options.four_dimensional.on_shell): the same, modulo also operators proportional to the free equations of motion (D^2 phi, i Dslash psi, D^mu F_mu nu, ...); no terms: the operator is proportional to them. An operator without on-shell relations in a shape is in the on-shell basis there.",
+              "type": "object",
+              "required": [
+                "relations"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "relations": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/relation"
+                  }
+                },
+                "conjugate_relations": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/relation"
+                  }
+                },
+                "on_shell_relations": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/relation"
+                  }
+                },
+                "on_shell_conjugate_relations": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/relation"
+                  }
+                }
+              }
+            }
+          }
         },
         "couplings": {
           "description": "The operator (its terms) times the product of the gauge couplings of these factors or U(1)s to these integer powers (e.g. the 1/g of a spurion gauge field written in terms of Omega).",
@@ -786,6 +849,54 @@
           },
           "additionalProperties": {
             "type": "integer"
+          }
+        }
+      }
+    },
+    "shapes": {
+      "description": "Flavor shapes: one Young diagram (its row lengths) per group of a coefficient's symmetry.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "relation": {
+      "description": "An operator as a combination of other operators of its class, for the coefficients of the flavor shapes `shapes` (one shape per group of the coefficient's symmetry): sum of factor times the operator `operator` (its id), or its conjugate. No terms: the operator vanishes.",
+      "type": "object",
+      "required": [
+        "shapes",
+        "terms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "shapes": {
+          "$ref": "#/$defs/shapes"
+        },
+        "terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "factor",
+              "operator",
+              "conjugate"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "factor": {
+                "$ref": "#/$defs/exact"
+              },
+              "operator": {
+                "type": "string"
+              },
+              "conjugate": {
+                "type": "boolean"
+              }
+            }
           }
         }
       }
@@ -1048,7 +1159,7 @@
       }
     },
     "theory": {
-      "description": "Experimental: a Lagrangian on the operators of this document (see basisgen.theory). Terms reference operator ids; coefficients are SymPy expressions in the parameters.",
+      "description": "Experimental: a Lagrangian on the operators of this document (see basisgen.theory and docs/operator_format/README.md, section 4.7). Terms reference operator ids; coefficients are expressions in the parameters.",
       "type": "object",
       "required": [
         "masses",
@@ -1109,7 +1220,7 @@
                 "type": "string"
               },
               "coefficient": {
-                "description": "SymPy expression in the parameters, e.g. '-Msigma**2', '-1/4', 'lam1'.",
+                "description": "An expression in the parameters (integers, parameter names, I, + - * /, ** with an integer exponent, parentheses), e.g. '-Msigma**2', '-1/4', 'lam1'.",
                 "type": "string"
               },
               "flavor": {

@@ -1,0 +1,48 @@
+# The documentation and the web app on GitHub Pages, at
+# https://jccriado.github.io/basisgen/ (the web app in app/): built by
+# docs/build_api.py on every push to v2-dev.
+#
+# Once, on GitHub: Settings > Pages > Source: GitHub Actions; and, as only
+# the default branch (master) may deploy by default, Settings > Environments
+# > github-pages > Deployment branches: add v2-dev.
+name: Pages
+
+on:
+  push:
+    branches: [v2-dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# one deployment at a time; a newer push waits for the one running
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # installed, so that the site shows the version of the package
+      - run: pip install -e '.[docs]'
+      - run: python docs/build_api.py _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

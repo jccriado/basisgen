@@ -10,7 +10,7 @@ import random
 import numpy as np
 import pytest
 
-from basisgen import Operator
+from basisgen import FieldContent
 from basisgen.clifford import (
     Bilinear,
     PairingKind,
@@ -466,7 +466,7 @@ class TestSlots:
         """Derivatives are distributed over different fields in all ways,
         and over the copies of a field as multisets."""
         fields = [lorentz_field("S", k) for k in range(len(exponents))]
-        operator = Operator({field: e for field, e in zip(fields, exponents)})
+        operator = FieldContent({field: e for field, e in zip(fields, exponents)})
         lists = slot_lists(operator, n)
         expected = set()
         for distribution in itertools.product(range(n + 1), repeat=sum(exponents)):

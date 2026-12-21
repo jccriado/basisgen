@@ -1,0 +1,4 @@
+{#- index.html: a redirect to the landing page, the first of `site_pages`
+    (docs/build_api.py). -#}
+{% set root_module_name = site_pages | first %}
+{% extends "default/index.html.jinja2" %}

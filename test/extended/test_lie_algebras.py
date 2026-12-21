@@ -137,10 +137,12 @@ class TestEquality:
         assert algebra("SU3 x SU2") != algebra("SU3 x SU2 x SU2")
         assert SemisimpleAlgebra([]) != algebra("SU3 x SU2")
 
-    def test_simple_is_not_semisimple(self):
+    def test_simple_equals_its_one_factor_semisimple_algebra(self):
         """A simple algebra and the semisimple algebra of that one factor
-        are different objects (irreps of one are not irreps of the other)."""
-        assert simple("A2") != SemisimpleAlgebra([simple("A2")])
+        are different types, but equal (with the same hash): a one-factor
+        slice of a semisimple algebra is the simple algebra."""
+        assert simple("A2") == SemisimpleAlgebra([simple("A2")])
+        assert hash(simple("A2")) == hash(SemisimpleAlgebra([simple("A2")]))
         assert isinstance(algebra("SU3"), SimpleAlgebra)
         assert isinstance(algebra("SU3 x SU2"), SemisimpleAlgebra)
 
@@ -215,7 +217,7 @@ class TestParsing:
         assert list(algebra(text)) == [simple(name) for name in expected]
 
     def test_mixed_notation_is_refused(self):
-        with pytest.raises(Exception, match="Mixed"):
+        with pytest.raises(ValueError, match="mixes the separators"):
             algebra("SU3 x SU2 + A1")
 
     @pytest.mark.parametrize("text", [

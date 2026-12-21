@@ -21,7 +21,6 @@ from fractions import Fraction
 import pytest
 
 from basisgen.explicit import Scheme, slot_lists
-from basisgen.explicit_basis import green_basis
 from basisgen.gauge_structures import gauge_structures
 from basisgen.lorentz_structures import EpsilonPolicy
 
@@ -32,7 +31,7 @@ from test.lorentz4d import count_4d_with_ibp, count_4d_with_statistics, on_shell
 
 
 def parameters(basis):
-    return {key: sum(item.count_parameters() for item in items) for key, items in basis.items()}
+    return {key: sum(item.count(flavors=True) for item in items) for key, items in basis.items()}
 
 
 @pytest.mark.parametrize("model", model_cases())
@@ -69,7 +68,7 @@ class TestCounts:
                 # bosons with few indices: no evanescent structures; the
                 # MATCHMAKER policy keeps every epsilon here
                 assert actual == expected, (str(operator), n)
-        assert total == model.basis().count_parameters()
+        assert total == model.basis().count(flavors=True)
 
     @EXTENDED
     @pytest.mark.parametrize("policy", [EpsilonPolicy.BOSONIC_ONLY, EpsilonPolicy.MATCHMAKER])
@@ -118,16 +117,27 @@ class TestCounts:
             actual = on_shell_count(operator, n, epsilon_policy=EpsilonPolicy.EVERYWHERE)
             assert actual == expected, (str(operator), n)
 
+    def test_in_4D_against_v1(self, model):
+        """The Green's basis in 4D (`ExplicitBasis.in_4D`) has v1's count
+        without the equations of motion, and on shell v1's count with
+        them."""
+        off_shell = model.basis().in_4D().count(flavors=True, by_class=True)
+        on_shell = model.basis().in_4D(on_shell=True).count(flavors=True, by_class=True)
+        for operator, n in model.contents():
+            key = (operator, n)
+            assert off_shell.get(key, 0) == pipeline.v1_count_with_ibp(operator, n), key
+            assert on_shell.get(key, 0) == pipeline.v1_on_shell_count(operator, n), key
+
     def test_flavor_numbers(self, model):
         """count() does not depend on the number of flavors beyond 'one or
-        more'; count_parameters() grows with it and is count() for one
+        more'; count(flavors=True) grows with it and is count() for one
         flavor of everything."""
         basis = model.basis()
-        assert basis.count() <= basis.count_parameters()
+        assert basis.count() <= basis.count(flavors=True)
         if all(field.number_of_flavors == 1 for field in model.eft.fields):
             for items in basis.values():
                 for item in items:
-                    assert item.count() == item.count_parameters()
+                    assert item.count() == item.count(flavors=True)
 
     def test_field_order_and_names(self, model):
         """The basis does not depend on the order in which the fields are
@@ -141,7 +151,7 @@ class TestCounts:
         old_name = {new: old for old, new in new_name.items()}
         specs = [(new_name[spec[0]],) + tuple(spec[1:]) for spec in reversed(model.specs)]
         renamed, _ = build(model.group, specs)
-        other = pipeline.quiet(green_basis, renamed, model.dimension)
+        other = pipeline.quiet(renamed.green_basis, model.dimension)
 
         def signature(basis, rename):
             out = {}
@@ -151,7 +161,7 @@ class TestCounts:
                     for field, exponent in operator.content.items()
                 ), n)
                 out[key] = (sum(item.count() for item in items),
-                            sum(item.count_parameters() for item in items))
+                            sum(item.count(flavors=True) for item in items))
             return out
 
         assert signature(model.basis(), lambda name: name) == signature(other, old_name.get)
@@ -214,9 +224,9 @@ def test_flavors_are_copies(group, kind, labels, charges, real, others, dimensio
 
     flavored, _ = build(group, [("f", kind, labels, charges, flavors, real)] + others)
     copies, _ = build(group, [("f%d" % i, kind, labels, charges, 1, real) for i in range(flavors)] + others)
-    first = pipeline.quiet(green_basis, flavored, dimension)
-    second = pipeline.quiet(green_basis, copies, dimension)
-    assert first.count_parameters() == second.count_parameters()
+    first = pipeline.quiet(flavored.green_basis, dimension)
+    second = pipeline.quiet(copies.green_basis, dimension)
+    assert first.count(flavors=True) == second.count(flavors=True)
     assert first.count() <= second.count()
 
 
@@ -227,11 +237,11 @@ def _totals(group, specs, dimension):
     from test.extended.fields import model as build
 
     eft, _ = build(group, specs)
-    basis = pipeline.quiet(green_basis, eft, dimension)
+    basis = pipeline.quiet(eft.green_basis, dimension)
     out = Counter()
     for (operator, n), items in basis.items():
         key = (sum(operator.content.values()), n)
-        out[key] += sum(item.count_parameters() for item in items)
+        out[key] += sum(item.count(flavors=True) for item in items)
     return dict(out)
 
 

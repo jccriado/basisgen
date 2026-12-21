@@ -5,7 +5,8 @@ from unittest import mock
 import numpy as np
 
 import basisgen.lorentz_structures as ls
-from basisgen import fermion, smeft
+from basisgen import fermion
+from basisgen import standard_model as sm
 from basisgen.clifford import PairingKind, allowed_projectors
 from basisgen.eft import Field
 from basisgen.explicit import Scheme, SlotList, slot_lists
@@ -22,17 +23,17 @@ from test.lorentz4d import evaluate, random_slot_tensor, rank_4d, v1_count
 
 L, R, DIRAC = Chirality.L, Chirality.R, Chirality.DIRAC
 
-singlet = smeft.sm_irrep("0 0 0")
-phi, phic = smeft.phi, smeft.phic
+singlet = sm.sm_irrep("0 0 0")
+phi, phic = sm.phi, sm.phic
 B = Field.strength_tensor("B", singlet, [0])
-W = Field.strength_tensor("W", smeft.sm_irrep("0 0 2"), [0])
-l, lc, e, ec = smeft.L(), smeft.Lc(), smeft.e(), smeft.ec()
-q, qc, u, uc = smeft.Q(), smeft.Qc(), smeft.u(), smeft.uc()
+W = Field.strength_tensor("W", sm.sm_irrep("0 0 2"), [0])
+l, lc, e, ec = sm.L(1), sm.Lc(1), sm.e(1), sm.ec(1)
+q, qc, u, uc = sm.Q(1), sm.Qc(1), sm.u(1), sm.uc(1)
 psi = Field("psi", None, singlet, [1], fermion, 1.5, lorentz=spinor_type("Dirac"))
 chi = Field("chi", None, singlet, [2], fermion, 1.5, lorentz=spinor_type("Dirac"))
 s = Field("s", None, singlet, [0], lorentz=scalar_type)
 # formal gauge fields (BMHV counterterms)
-Wa = Field.gauge_field("W", smeft.sm_irrep("0 0 2"), [0])
+Wa = Field.gauge_field("W", sm.sm_irrep("0 0 2"), [0])
 Ba = Field.gauge_field("B", singlet, [0])
 
 

@@ -6,7 +6,8 @@ import warnings
 from fractions import Fraction
 
 from basisgen import EFT, Field, L_spinor, algebra, fermion, irrep, scalar, vector
-from basisgen import matching, smeft
+from basisgen import matching
+from basisgen import standard_model as sm
 from basisgen.feynrules import Conventions, ModelWriter
 from basisgen.lorentz import lorentz_algebra, vector_type
 from basisgen.representations import Irrep
@@ -23,14 +24,14 @@ from test.lorentz4d import (
 )
 from test.test_feynrules import round_trip_errors
 
-phi, phic, B, W = smeft.phi, smeft.phic, smeft.B, smeft.W
-l, lc, e, ec = smeft.L(), smeft.Lc(), smeft.e(), smeft.ec()
+phi, phic, B, W = sm.phi, sm.phic, sm.B, sm.W
+l, lc, e, ec = sm.L(1), sm.Lc(1), sm.e(1), sm.ec(1)
 
 # a real singlet, a complex doublet and a complex antitriplet
-X = Field("X", vector, smeft.sm_irrep("0 0 0"), charges=[0])
-Vd = Field("Vd", vector, smeft.sm_irrep("0 0 1"), charges=[Fraction(1, 2)])
+X = Field("X", vector, sm.sm_irrep("0 0 0"), charges=[0])
+Vd = Field("Vd", vector, sm.sm_irrep("0 0 1"), charges=[Fraction(1, 2)])
 Vdc = Vd.conjugate
-Uq = Field("Uq", vector, smeft.sm_irrep("0 1 0"), charges=[Fraction(-2, 3)])
+Uq = Field("Uq", vector, sm.sm_irrep("0 1 0"), charges=[Fraction(-2, 3)])
 
 
 def lorentz_irrep(dynkin_labels):
@@ -66,7 +67,7 @@ class TestV1(unittest.TestCase):
         # derivative
         self.assertEqual(
             {str(op): count for op, count in eft.invariants(4).invariants.items() if count},
-            {"(X)^2": {0: 1}, "(X)^4": {0: 1}},
+            {"X^2": {0: 1}, "X^4": {0: 1}},
         )
         # off shell, (D.X)^2, (D_mu X_nu)^2 and X^2 D.X
         self.assertEqual(eft.invariants(4, use_eom=False).count(), 5)
@@ -118,7 +119,7 @@ class TestOffShell(unittest.TestCase):
 class TestExplicit(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        eft = EFT(smeft.sm_gauge_algebra, [X, Vd, Vdc, phi, phic, B])
+        eft = EFT(sm.sm_gauge_algebra, [X, Vd, Vdc, phi, phic, B])
         cls.basis = eft.explicit_operators(4, ibp=True)
         cls.doc = to_document(cls.basis, hermiticity=True)
 
@@ -177,7 +178,7 @@ class TestTheory(unittest.TestCase):
     def test_proca(self):
         """-1/4 V_mu nu V^mu nu + 1/2 M^2 V^2 (real), -1/2 |V_mu nu|^2 +
         M^2 |V|^2 (complex), as -/+ (D_nu V_mu)^2 and (D.V)^2."""
-        eft = EFT(smeft.sm_gauge_algebra, [X, Vd, Vdc])
+        eft = EFT(sm.sm_gauge_algebra, [X, Vd, Vdc])
         doc = to_document(eft.explicit_operators(4, ibp=True), hermiticity=True)
         self.assertEqual(
             self.quadratic(doc, "X"), [(0, "1/2*MX**2"), (2, "-1/2"), (2, "1/2")]
@@ -188,10 +189,10 @@ class TestTheory(unittest.TestCase):
 class TestExport(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        fields = [X, Vd, Vdc, Uq, Uq.conjugate, phi, phic, l, lc, e, ec, smeft.d(), smeft.dc(), B, W]
+        fields = [X, Vd, Vdc, Uq, Uq.conjugate, phi, phic, l, lc, e, ec, sm.d(1), sm.dc(1), B, W]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            basis = EFT(smeft.sm_gauge_algebra, fields).explicit_operators(5, ibp=True)
+            basis = EFT(sm.sm_gauge_algebra, fields).explicit_operators(5, ibp=True)
         cls.doc = to_document(basis, hermiticity=True)
 
     def test_feynrules_round_trip(self):

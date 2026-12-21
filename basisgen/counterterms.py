@@ -1,22 +1,35 @@
-"""BMHV symmetry-restoring counterterms.
+r"""BMHV symmetry-restoring counterterms: `basisgen.EFT.counterterm_basis`
+(the function `counterterm_basis`), at $\Omega = 1$ or, with
+`spurions=True`, at a generic spurion (the spurion basis).
 
-In BMHV, each chiral fermion gets a unitary spurion Omega (Omega -> U Omega
-under the gauge group G, Omega -> Omega V^dagger under a global H). The
-counterterms are the G x H invariant operators at Omega = 1, modulo
-gauge-invariant operators. Their basis is the set of operators built with
-G-invariant tensors (G acting as a global symmetry) from the covariant jets
-D^k phi, D^k psi, D^k F of the fields and the symmetrized covariant jets
+In BMHV, each chiral fermion gets a unitary spurion $\Omega$
+($\Omega \to U \Omega$ under the gauge group $G$, $\Omega \to \Omega V^\dagger$
+under a global $H$). The counterterms are the $G \times H$ invariant operators
+at $\Omega = 1$, modulo gauge-invariant operators. Their basis is the set of
+operators built with $G$-invariant tensors ($G$ acting as a global symmetry)
+from the covariant jets $D^k \phi$, $D^k \psi$, $D^k F$ of the fields and the
+symmetrized covariant jets
 
-    A^(n)_{mu_1 ... mu_n nu} = D_(mu_1 ... D_mu_n A_nu)
+$$A^{(n)}_{\mu_1 \ldots \mu_n \nu} = D_{(\mu_1} \cdots D_{\mu_n} A_{\nu)}$$
 
-of formal gauge fields A_mu (D in the adjoint), with at least one A^(n)
-block. (The symmetrized partial jets partial_(mu_1 ... A_nu) would do as
-well: the two are related by a triangular map, with the same counts.) There is one
-formal gauge field (`Field.gauge_field`) in the adjoint of each simple
-factor under which some spurion-carrying field is charged, and one for
-each vector of a basis of the span of the U(1) charge vectors of the
-spurion-carrying fields.
+of formal gauge fields $A_\mu$ ($D$ in the adjoint), with at least one
+$A^{(n)}$ block. (The symmetrized partial jets
+$\partial_{(\mu_1} \cdots A_{\nu)}$ would do as well: the two are related by a
+triangular map, with the same counts.) There is one formal gauge field
+(`Field.gauge_field`) in the adjoint of each simple factor under which some
+spurion-carrying field is charged, and one for each vector of a basis of the
+span of the U(1) charge vectors of the spurion-carrying fields.
+
+A factor with no field strength among the fields is a global symmetry
+(`gauged_factors`): it has no formal gauge field. BMHV keeps the global
+symmetries (their transformations are constant), so the counterterms are
+only those of the gauge factors, still invariant under the global ones; with
+no gauge factor, there are none.
 """
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 from basisgen.algebras import SemisimpleAlgebra, SimpleAlgebra
 from basisgen.coefficients import converter, sparse_columns
@@ -26,12 +39,16 @@ from basisgen.explicit_basis import explicit_operators
 from basisgen.lorentz import Chirality
 from basisgen.lorentz_structures import EpsilonPolicy
 from basisgen.optional_sympy_import import sp
+from basisgen.radicals import exact_number
 from basisgen.representations import Irrep
 from basisgen.serialization import factor_ids, simple_factors
 from basisgen.weights import Weight
 
+if TYPE_CHECKING:
+    from basisgen.explicit_basis import ExplicitBasis
 
-def default_spurion_fields(eft):
+
+def default_spurion_fields(eft) -> list[Field]:
     """The chiral fermions of the EFT (unconjugated)."""
     out = []
     for field in eft.fields:
@@ -82,8 +99,39 @@ def _abelian_ids(n_charges):
     return ["U1"] if n_charges == 1 else ["U1_{}".format(k + 1) for k in range(n_charges)]
 
 
-def formal_gauge_fields(eft, spurion_fields=None):
+def gauged_factors(eft) -> tuple[set[int], set[int]]:
+    """(positions of the simple factors, positions of the U(1)s) that are
+    gauged in `eft`: those with a field strength among its fields. A field
+    strength in a representation of simple factors is theirs (their adjoint,
+    as a rule); the abelian field strengths (gauge singlets) are those of the
+    U(1)s, the n-th of the n-th U(1). The other factors are global symmetries
+    (the documents mark them `global`, `serialization.global_gauge_ids`)."""
+    algebra = _internal_algebra(eft)
+    factors = simple_factors(algebra)
+    n_charges = max((len(field.charges) for field in eft.fields), default=0)
+    simple, n_abelian = set(), 0
+    for field in eft.fields:
+        if field.lorentz is None or not field.lorentz.is_field_strength or field.is_conjugate:
+            continue
+        weights = _factor_weights(algebra, field.internal_irrep) if factors else []
+        charged = [index for index, weight in enumerate(weights) if any(weight.components)]
+        if charged:
+            simple.update(charged)
+        else:
+            n_abelian += 1
+    return simple, set(range(min(n_abelian, n_charges)))
+
+
+def formal_gauge_fields(eft, spurion_fields=None) -> tuple[list[Field], list[dict]]:
     """The formal gauge fields of the counterterms, and their record.
+
+    One for each gauge factor (`gauged_factors`) under which a spurion field
+    is charged, named after the field strength in its adjoint, and one for
+    each vector of the reduced basis of the span of the U(1) charges of the
+    spurion fields under the gauge U(1)s: a vector along the n-th U(1) is
+    its gauge field, named after the n-th abelian field strength of
+    `eft.fields`; a combination of U(1)s is `U1c1`, `U1c2`, ... The global
+    factors (no field strength) have none.
 
     Returns (fields, record), with `record` a list (one entry per field)
     of dicts with the field `name`, its `factor` (simple factor id, or U(1)
@@ -101,8 +149,13 @@ def formal_gauge_fields(eft, spurion_fields=None):
         if field.lorentz is not None and field.lorentz.is_field_strength
     ]
 
+    gauged, gauged_abelian = gauged_factors(eft)
+    gauged_abelian = sorted(gauged_abelian)
+
     fields, record = [], []
     for index, simple in enumerate(factors):
+        if index not in gauged:
+            continue
         charged = any(
             any(_factor_weights(algebra, field.internal_irrep)[index].components)
             for field in spurion_fields
@@ -117,33 +170,38 @@ def formal_gauge_fields(eft, spurion_fields=None):
         record.append({"name": name, "factor": factor_id})
 
     singlet = _singlet(algebra)
-    abelian_strengths = [
-        field.name for field in strengths
-        if field.internal_irrep == singlet
-    ]
+    abelian_bosons = _abelian_bosons(eft, n_charges)
+    # the charges under the gauge U(1)s (columns: positions in gauged_abelian)
     charge_rows = [
-        list(field.charges) + [0] * (n_charges - len(field.charges))
+        [(list(field.charges) + [0] * n_charges)[k] for k in gauged_abelian]
         for field in spurion_fields
     ]
-    if n_charges and charge_rows:
+    n_gauged = len(gauged_abelian)
+    if n_gauged and charge_rows:
         reduced, pivots = sp.Matrix(
-            [[sp.nsimplify(charge) for charge in row] for row in charge_rows]
+            [[exact_number(charge) for charge in row] for row in charge_rows]
         ).rref()
-        if len(pivots) == n_charges:
-            for k, abelian_id in enumerate(abelian_ids):
-                name = abelian_strengths[k] if k < len(abelian_strengths) else abelian_id
-                fields.append(Field.gauge_field(name, singlet, [0] * n_charges, abelian_id))
-                record.append({"name": name, "factor": abelian_id})
+        if len(pivots) == n_gauged:
+            rows = [[j] for j in range(n_gauged)]
         else:
-            for row in range(len(pivots)):
-                name = "U1c{}".format(row + 1)
-                combination = {
-                    abelian_ids[k]: str(reduced[row, k])
-                    for k in range(n_charges)
-                    if reduced[row, k] != 0
-                }
-                fields.append(Field.gauge_field(name, singlet, [0] * n_charges))
-                record.append({"name": name, "factor": None, "abelian_combination": combination})
+            rows = [
+                [j for j in range(n_gauged) if reduced[row, j] != 0]
+                for row in range(len(pivots))
+            ]
+        combinations = 0
+        for row, charged in enumerate(rows):
+            if len(charged) == 1:
+                # one U(1) (the rows of the reduced form are 1 at their pivot)
+                k = gauged_abelian[charged[0]]
+                name = abelian_bosons[k]
+                fields.append(Field.gauge_field(name, singlet, [0] * n_charges, abelian_ids[k]))
+                record.append({"name": name, "factor": abelian_ids[k]})
+                continue
+            combinations += 1
+            name = "U1c{}".format(combinations)
+            combination = {abelian_ids[gauged_abelian[j]]: str(reduced[row, j]) for j in charged}
+            fields.append(Field.gauge_field(name, singlet, [0] * n_charges))
+            record.append({"name": name, "factor": None, "abelian_combination": combination})
     return fields, record
 
 
@@ -161,20 +219,21 @@ def _abelian_bosons(eft, n_charges):
     return [names[k] if k < len(names) else ids[k] for k in range(n_charges)]
 
 
-def spurion_gauge_fields(eft, spurion_fields=None):
-    """The spurion gauge fields of the spurion basis, and their record.
+def spurion_gauge_fields(eft, spurion_fields=None) -> tuple[list[Field], list[dict]]:
+    r"""The spurion gauge fields of the spurion basis (`counterterm_basis`
+    with `spurions=True`), and their record.
 
-    For each spurion field psi_i (by default `default_spurion_fields`: one
+    For each spurion field $\psi_i$ (by default `default_spurion_fields`: one
     per `Field`, flavor-blind), the components of the one-form
-    (i/g) (D g_i) g_i^-1, with Omega_i = R_i(g_i): one adjoint field per
-    simple factor under which psi_i is non-singlet, named
-    `<boson>_<psi_i>` (`W_Q`; the factor id instead of the boson if the
-    EFT has no field strength of that factor), and, if psi_i has a
-    non-zero U(1) charge, one singlet field `<abelian boson>_<psi_i>`
-    (`B_Q`; `U1_<psi_i>` with several non-zero charges). At Omega = 1 the
-    abelian field is sum_j g_j q_i^j B_j; it is normalized to B_j when a
-    single charge q_i^j is non-zero (divided by g_j q_i^j, as in the
-    Omega = 1 basis), and is that combination otherwise.
+    $(i/g) (D g_i) g_i^{-1}$, with $\Omega_i = R_i(g_i)$ ($g_i$ in the gauge
+    group): one adjoint field per gauge factor (`gauged_factors`) under which
+    $\psi_i$ is non-singlet, named `<boson>_<psi_i>` (`W_Q`), and, if $\psi_i$
+    has a non-zero charge under a gauge U(1), one singlet field
+    `<abelian boson>_<psi_i>` (`B_Q`; `U1_<psi_i>` with several non-zero
+    charges). The global factors (no field strength) have none. At $\Omega = 1$ the abelian field is $\sum_j g_j q_i^j B_j$; it
+    is normalized to $B_j$ when a single charge $q_i^j$ is non-zero (divided by
+    $g_j q_i^j$, as in the $\Omega = 1$ basis), and is that combination
+    otherwise.
 
     Returns (fields, record), with `record` a list (one entry per field)
     of dicts {name, spurion, factor} (simple factor id) or {name, spurion,
@@ -192,12 +251,14 @@ def spurion_gauge_fields(eft, spurion_fields=None):
         if field.lorentz is not None and field.lorentz.is_field_strength
     ]
 
+    gauged, gauged_abelian = gauged_factors(eft)
+
     fields, record = [], []
     for spurion in spurion_fields:
         spurion = spurion.conjugate if spurion.is_conjugate else spurion
         weights = _factor_weights(algebra, spurion.internal_irrep) if factors else []
         for index, simple in enumerate(factors):
-            if not any(weights[index].components):
+            if index not in gauged or not any(weights[index].components):
                 continue
             adjoint = _adjoint(algebra, index)
             names = [field.name for field in strengths if field.internal_irrep == adjoint]
@@ -207,11 +268,13 @@ def spurion_gauge_fields(eft, spurion_fields=None):
                 name, adjoint, [0] * n_charges, factor_id, spurion=spurion.name
             ))
             record.append({"name": name, "spurion": spurion.name, "factor": factor_id})
-        charged = [k for k, charge in enumerate(spurion.charges) if charge != 0]
+        charged = [
+            k for k, charge in enumerate(spurion.charges) if charge != 0 and k in gauged_abelian
+        ]
         if not charged:
             continue
         charges = {
-            abelian_ids[k]: str(sp.nsimplify(spurion.charges[k])) for k in charged
+            abelian_ids[k]: str(exact_number(spurion.charges[k])) for k in charged
         }
         if len(charged) == 1:
             (k,) = charged
@@ -244,6 +307,107 @@ def has_gauge_field(operator):
     )
 
 
+def _content_filter(content_filter):
+    """`has_gauge_field` and the `content_filter` of `counterterm_basis`
+    (as in `basisgen.EFT.green_basis`): a function of the field content,
+    or the list of the contents, which must have gauge fields."""
+    from basisgen.explicit_basis import _content_predicate
+
+    predicate = _content_predicate(content_filter)
+    if predicate is None:
+        return has_gauge_field
+    if callable(predicate):
+        return lambda operator: has_gauge_field(operator) and predicate(operator)
+    for content in predicate:
+        if not has_gauge_field(content):
+            raise ValueError(
+                "content_filter: {} has no gauge field, so it has no counterterms (the "
+                "gauge fields are those of `formal_gauge_fields` or, with spurions=True, "
+                "`spurion_gauge_fields`)".format(content)
+            )
+    return predicate
+
+
+def _strength_of(eft, gauge_field):
+    """The field strength of the non-abelian gauge field `gauge_field`: the
+    first field strength of `eft` in its adjoint (the one its name comes
+    from), or None."""
+    if not any(gauge_field.internal_irrep.highest_weight.components):
+        return None  # abelian
+    for field in eft.fields:
+        lorentz = field.lorentz
+        if lorentz is not None and lorentz.is_field_strength and (
+            field.internal_irrep == gauge_field.internal_irrep
+        ):
+            return field if field.number_of_flavors == 1 else None
+    return None
+
+
+def chern_simons_relations(eft, reduction) -> list[dict]:
+    r"""The Lorentz relations that remove the total derivatives
+    $\epsilon^{\mu\nu\rho\sigma} f^{ABC} F^A_{\mu\nu} A^B_\rho A^C_\sigma$
+    from a `ContentReduction` of the content $F A^2$ without derivatives,
+    with $F$ the field strength of the non-abelian gauge field $A$ (a
+    formal gauge field, or the same spurion gauge field twice); [] for other
+    contents.
+
+    With $F_{\mu\nu} = D_\mu A_\nu - D_\nu A_\mu + c f A_\mu A_\nu$ (for a
+    spurion gauge field $A^{(i)}$ too: its $D_{[\mu} A^{(i)}_{\nu]}$ is $F$
+    up to such a term), the quadratic term gives
+    $\epsilon f^{ABC} f^{ADE} A^D A^E A^B A^C = 0$ (Jacobi) and
+
+    $$\epsilon^{\mu\nu\rho\sigma} f^{ABC} F^A_{\mu\nu} A^B_\rho A^C_\sigma
+    = \tfrac{2}{3} \partial_\mu \left(\epsilon^{\mu\nu\rho\sigma} f^{ABC}
+    A^A_\nu A^B_\rho A^C_\sigma\right),$$
+
+    a total derivative also in $d$ dimensions (BMHV: only IBP and Jacobi).
+    The reduction by IBP of each class does not find it: the divergence of
+    the current, in the class $A^3 D$, is all in the antisymmetric
+    $D_{[\mu} A_{\nu]}$, which the basis writes with $F$, in another class.
+    (With two different spurion gauge fields of the same factor,
+    $\epsilon f F A^{(i)} A^{(j)}$ is not a total derivative: it equals
+    operators with four of them modulo total derivatives, and it is kept.)
+
+    The Levi-Civita structure of the content is $\epsilon F A A$; with
+    two identical $A$, its only gauge structure that survives the
+    statistics is $f^{ABC}$ (a symmetric invariant, as $d^{ABC}$,
+    vanishes), so the relations remove exactly this operator."""
+    if not reduction.reduce_statistics or len(reduction.fields) != 3:
+        return []
+    if any(sum(distribution) for distribution in reduction.slot_lists):
+        return []
+    strengths = [field for field in reduction.fields if field.lorentz.is_field_strength]
+    gauge = [field for field in reduction.fields if field.lorentz.is_gauge_field]
+    if len(strengths) != 1 or len(gauge) != 2 or gauge[0] != gauge[1]:
+        return []
+    if _strength_of(eft, gauge[0]) != strengths[0]:
+        return []
+    return [
+        {index: 1}
+        for index, (_, structure) in enumerate(reduction.basis)
+        if structure.n_epsilons
+    ]
+
+
+def _remove_chern_simons(eft, basis):
+    """Impose `chern_simons_relations` on the classes of `basis` (modulo
+    IBP and statistics)."""
+    from basisgen.explicit_basis import ContentOperators
+
+    for key, items in list(basis.items()):
+        (item,) = items
+        relations = chern_simons_relations(eft, item.reduction)
+        if not relations:
+            continue
+        reduction = item.reduction.with_relations(relations)
+        sectors = reduction.sectors()
+        if sectors:
+            basis[key] = [ContentOperators(reduction, sectors)]
+        else:
+            del basis[key]
+            basis.empty[key] = reduction
+
+
 def _build(eft, max_dimension, gauge_fields, record, options):
     """The basis of the operators of `eft` plus `gauge_fields` with at least
     one gauge field, with the counterterm record `record`."""
@@ -251,9 +415,15 @@ def _build(eft, max_dimension, gauge_fields, record, options):
     hermiticity = lorentz_options.pop("hermiticity")
     extended = EFT(_internal_algebra(eft), list(eft.fields) + list(gauge_fields))
     basis = explicit_operators(
-        extended, max_dimension, content_filter=has_gauge_field, **lorentz_options
+        extended, max_dimension,
+        content_filter=_content_filter(lorentz_options.pop("content_filter", None)),
+        **lorentz_options
     )
-    basis.options["hermiticity"] = hermiticity
+    reduced = basis.options["ibp"] and basis.options["reduce_statistics"]
+    if reduced:
+        _remove_chern_simons(extended, basis)
+    # the hermitian operators need the reduction (as in `green_basis`)
+    basis.options["hermiticity"] = bool(hermiticity) and reduced
     basis.options["counterterms"] = record
     return basis
 
@@ -267,70 +437,124 @@ def counterterm_basis(
     ibp=True,
     reduce_statistics=True,
     hermiticity=True,
-    epsilon_policy=EpsilonPolicy.BOSONIC_ONLY,
+    epsilon_policy=EpsilonPolicy.MATCHMAKER,
+    spurions=False,
+    content_filter=None,
     **lorentz_options,
-):
-    """The BMHV counterterm basis up to `max_dimension`: the operators of
+) -> ExplicitBasis:
+    r"""The BMHV counterterm basis up to `max_dimension`: the operators of
     `eft` plus formal gauge fields with at least one gauge field (an
-    `ExplicitBasis`).
+    `ExplicitBasis`). Modulo total derivatives, it has no
+    $\epsilon^{\mu\nu\rho\sigma} f^{ABC} F^A_{\mu\nu} A^B_\rho A^C_\sigma$,
+    a total derivative that the reduction of each class does not see
+    (`chern_simons_relations`).
 
-    `spurion_fields`: the fields that carry a spurion (default: the chiral
-    fermions). `gauge_fields`: explicit list of formal gauge fields
-    (`Field.gauge_field`), overriding `formal_gauge_fields`. `hermiticity`
-    is recorded in the options, for `to_document`. The other options are
-    those of `explicit_operators`.
+    - `spurion_fields`: the fields that carry a spurion, `Field`s of `eft`
+      or their names: chiral fermions (L or R spinors). By default, all the
+      chiral fermions: a fermion declared as one `basisgen.Dirac_spinor`
+      is vector-like and has no spurion (no counterterms come from it),
+      while the same content declared as an L and an R spinor is two
+      chiral fields, each with its spurion.
+    - `spurions`: with True, the basis at a generic spurion $\Omega$, instead
+      of at $\Omega = 1$: the $G \times H$ invariant operators with at least
+      one spurion, modulo gauge-invariant operators, IBP and statistics.
+      They are built with $G$-invariant tensors from the covariant jets of
+      the fields and the symmetrized covariant jets of the spurion gauge
+      fields (`spurion_gauge_fields`) of each spurion field, with at least
+      one spurion gauge field. `identity_limit` maps this basis to the one
+      at $\Omega = 1$.
+    - `gauge_fields`: explicit list of formal gauge fields
+      (`Field.gauge_field`), overriding `formal_gauge_fields` (only at
+      $\Omega = 1$).
+    - `hermiticity` is recorded in the options: whether the basis is printed
+      and written with hermitian operators by default (only for a basis
+      modulo IBP and statistics, as in `basisgen.EFT.green_basis`: with
+      `ibp=False` or `reduce_statistics=False` it shows the operators as
+      they are).
+    - `content_filter`: as in `basisgen.EFT.green_basis`, among the
+      contents with a gauge field: a function of the field content, or
+      field contents, which then must have gauge fields (those of
+      `formal_gauge_fields` or, with `spurions=True`,
+      `spurion_gauge_fields`).
+    - The other options are those of `basisgen.EFT.green_basis`, with the
+      same defaults but for the scheme, `"BMHV"`.
+
+    The gauge fields are named after the field strengths of `eft`: that
+    of a simple factor after the field strength in its adjoint, and the
+    $n$-th abelian field strength in the list of fields is the boson of
+    the $n$-th U(1) (`B1_μ`, U(1) id `U1_1`). With several U(1)s, a
+    combination of them that the spurion fields carry, and no single one,
+    gets a gauge field `U1c1`, ... of its own (`formal_gauge_fields`).
     """
-    if spurion_fields is None:
-        spurion_fields = default_spurion_fields(eft)
-    if gauge_fields is None:
-        gauge_fields, record = formal_gauge_fields(eft, spurion_fields)
+    spurion_fields = _spurion_fields(eft, spurion_fields)
+    names = [field.name for field in spurion_fields]
+    if spurions:
+        if gauge_fields is not None:
+            raise ValueError(
+                "gauge_fields is an option of the basis at Omega = 1: with "
+                "spurions=True, the gauge fields are those of spurion_fields"
+            )
+        gauge_fields, gauge_record = spurion_gauge_fields(eft, spurion_fields)
+        record = {
+            "kind": "bmhv_spurion_counterterms", "spurions": names,
+            "gauge_fields": gauge_record, "definition": SPURION_DEFINITION,
+        }
     else:
-        record = [{"name": field.name, "factor": None} for field in gauge_fields]
-    return _build(eft, max_dimension, gauge_fields, {
-        "kind": "bmhv_counterterms",
-        "spurions": [field.name for field in spurion_fields],
-        "gauge_fields": record,
-    }, dict(
+        if gauge_fields is None:
+            gauge_fields, gauge_record = formal_gauge_fields(eft, spurion_fields)
+        else:
+            gauge_record = [{"name": field.name, "factor": None} for field in gauge_fields]
+        record = {"kind": "bmhv_counterterms", "spurions": names, "gauge_fields": gauge_record}
+    return _build(eft, max_dimension, gauge_fields, record, dict(
         lorentz_options, scheme=scheme, ibp=ibp, reduce_statistics=reduce_statistics,
-        hermiticity=hermiticity, epsilon_policy=epsilon_policy,
+        hermiticity=hermiticity, epsilon_policy=epsilon_policy, content_filter=content_filter,
     ))
 
 
-def spurion_basis(
-    eft,
-    max_dimension,
-    spurion_fields=None,
-    scheme=Scheme.BMHV_4D,
-    ibp=True,
-    reduce_statistics=True,
-    hermiticity=True,
-    epsilon_policy=EpsilonPolicy.BOSONIC_ONLY,
-    **lorentz_options,
-):
-    """The BMHV spurion counterterm basis up to `max_dimension` (an
-    `ExplicitBasis`): the G x H invariant operators at generic Omega, with
-    at least one spurion, modulo gauge-invariant operators, IBP and
-    statistics.
-
-    They are built with G-invariant tensors from the covariant jets of the
-    fields and the symmetrized covariant jets of the spurion gauge fields
-    (`spurion_gauge_fields`) of each spurion field (`spurion_fields`;
-    default: the chiral fermions), with at least one spurion gauge field.
-    `identity_limit` maps it to the Omega = 1 basis (`counterterm_basis`).
-    The options are those of `counterterm_basis`.
-    """
+def _spurion_fields(eft, spurion_fields) -> list[Field]:
+    """The spurion fields as `Field`s of `eft`, unconjugated and without
+    repetitions: `spurion_fields` are `Field`s or names of the chiral
+    fermions of `eft` (by default all of them, `default_spurion_fields`)."""
     if spurion_fields is None:
-        spurion_fields = default_spurion_fields(eft)
-    gauge_fields, record = spurion_gauge_fields(eft, spurion_fields)
-    return _build(eft, max_dimension, gauge_fields, {
-        "kind": "bmhv_spurion_counterterms",
-        "spurions": [field.name for field in spurion_fields],
-        "gauge_fields": record,
-        "definition": SPURION_DEFINITION,
-    }, dict(
-        lorentz_options, scheme=scheme, ibp=ibp, reduce_statistics=reduce_statistics,
-        hermiticity=hermiticity, epsilon_policy=epsilon_policy,
-    ))
+        return default_spurion_fields(eft)
+    if isinstance(spurion_fields, (str, Field)):
+        spurion_fields = [spurion_fields]
+    by_name = {field.name: field for field in eft.fields}
+    out = []
+    for given in spurion_fields:
+        if isinstance(given, str):
+            if given not in by_name:
+                raise ValueError(
+                    "spurion_fields: the EFT has no field {!r} (its fields: {})".format(
+                        given, ", ".join(by_name)
+                    )
+                )
+            field = by_name[given]
+        elif isinstance(given, Field):
+            if given not in eft.fields:
+                raise ValueError("spurion_fields: {} is not a field of the EFT".format(given))
+            field = given
+        else:
+            raise TypeError(
+                "spurion_fields are Fields or field names, not {!r}".format(given)
+            )
+        field = field.conjugate if field.is_conjugate else field
+        lorentz = field.lorentz
+        if lorentz is None or not lorentz.is_spinor or lorentz.chirality not in (
+            Chirality.L, Chirality.R
+        ):
+            raise ValueError(
+                "spurion_fields: {} is not a chiral fermion (an L or R spinor): "
+                "only chiral fermions carry a spurion".format(field)
+            )
+        if field not in out:
+            out.append(field)
+    return out
+
+
+def spurion_basis(eft, max_dimension, spurion_fields=None, **options) -> ExplicitBasis:
+    """@private `counterterm_basis` with `spurions=True` (its name before)."""
+    return counterterm_basis(eft, max_dimension, spurion_fields, spurions=True, **options)
 
 
 def _merge_entries(kind, merged, entries, key):
@@ -343,10 +567,10 @@ def _merge_entries(kind, merged, entries, key):
         merged.setdefault(name, entry)
 
 
-def add_counterterms(doc, counterterms, prefix="ct"):
+def add_counterterms(doc, counterterms, prefix="ct") -> dict:
     """A copy of the document `doc` (with a theory section) with the BMHV
     counterterms of the document `counterterms` (of a `counterterm_basis`
-    or a `spurion_basis` of the same model) added: their formal gauge fields, representations,
+    or a spurion basis of the same model) added: their formal gauge fields, representations,
     tensors and classes, and their terms in the theory. The counterterms
     keep the theory of their document if it has one; otherwise each gets
     a free coefficient `prefix` + its name (`theory.free_theory`).
@@ -530,27 +754,27 @@ class _ContentLimit:
         }
 
 
-def identity_limit(spurion, counterterms):
-    """The identity limit Omega = 1 of a spurion basis (`spurion_basis`) in
-    terms of the Omega = 1 counterterm basis (`counterterm_basis`) of the
+def identity_limit(spurion, counterterms) -> dict[tuple, dict[tuple, sp.Expr]]:
+    r"""The identity limit $\Omega = 1$ of a spurion basis (`counterterm_basis`
+    with `spurions=True`) in terms of the $\Omega = 1$ counterterm basis of the
     same EFT, both modulo IBP (`ibp=True`) and with the same options.
 
-    At Omega = 1 each spurion gauge field is the Omega = 1 gauge field of
-    its factor (`W_Q -> W`, `B_Q -> B`; covariant jets in both bases, so
-    the identification is exact): the structures of a spurion content are
-    renamed into those of its Omega = 1 content and reduced there (IBP,
-    Bianchi, statistics). Operators are keys (field content, number of
-    derivatives, flavor shapes, representative (a, b)), as in the
-    `ContentReduction` of the content (`ContentOperators`); hermitian
-    combinations (`to_document`) are not mapped.
+    At $\Omega = 1$ each spurion gauge field is the $\Omega = 1$ gauge field of
+    its factor (`W_Q -> W`, `B_Q -> B`; covariant jets in both bases, so the
+    identification is exact): the structures of a spurion content are renamed
+    into those of its $\Omega = 1$ content and reduced there (IBP, Bianchi,
+    statistics). Operators are keys (field content, number of derivatives,
+    flavor shapes, representative $(a, b)$), as in the `ContentReduction` of
+    the content (`ContentOperators`); hermitian combinations (`to_document`)
+    are not mapped.
 
-    Returns {spurion operator: {Omega = 1 operator: coefficient}} (zero
-    images give empty dicts), so that coefficients c_j computed at
-    Omega != 1 give the Omega = 1 coefficients c_k = sum_j c_j M_jk.
-    Abelian spurion fields with several non-zero charges are not
-    supported.
+    Returns {spurion operator: {$\Omega = 1$ operator: coefficient}} (zero
+    images give empty dicts), so that coefficients $c_j$ computed at
+    $\Omega \neq 1$ give the $\Omega = 1$ coefficients
+    $c_k = \sum_j c_j M_{jk}$. Abelian spurion fields with several non-zero
+    charges are not supported.
     """
-    from basisgen.eft import Operator
+    from basisgen.eft import FieldContent
 
     for key in ("ibp", "reduce_statistics", "scheme", "epsilon_policy", "max_epsilons",
                 "max_gamma_rank"):
@@ -566,7 +790,7 @@ def identity_limit(spurion, counterterms):
     for (operator, n), items in spurion.items():
         (item,) = items
         source = item.reduction
-        target_operator = Operator([renamed.get(field, field) for field in source.fields])
+        target_operator = FieldContent([renamed.get(field, field) for field in source.fields])
         target_items = counterterms.get((target_operator, n))
         limit = None
         if target_items is not None:
@@ -583,3 +807,9 @@ def identity_limit(spurion, counterterms):
                     for target, value in image.items()
                 }
     return out
+
+
+__all__ = [
+    "counterterm_basis", "add_counterterms", "identity_limit",
+    "default_spurion_fields", "gauged_factors", "formal_gauge_fields", "spurion_gauge_fields",
+]

@@ -43,7 +43,7 @@ the other):
 | `test_matching_zoo` | matching problems, model documents, edits | validation, FeynRules round trips |
 | `test_v1_pipeline` | v1 `invariants` and `covariants` of the zoo, their options and printed output | relations between the outputs (totals, EOM, lower dimensions, conjugate contents, flavors as copies) |
 | `test_v1_literature` | v1 SMEFT counts, dimensions 5 to 8, one and three generations | the Hilbert-series numbers of arXiv:1512.03433 (the only oracle not computed here) |
-| `test_examples` | the scripts of `examples/`, the code blocks of the READMEs | they run as written; their outputs are valid |
+| `test_examples` | `examples/quickstart.py`, the quickstart of `README.md`, the examples page of the documentation | they run as written; they print the outputs shown, and their files are valid |
 | `test_pitfalls` | wrong or surprising input | see below |
 
 `lorentz_d.py` evaluates Lorentz structures in any even dimension (gamma

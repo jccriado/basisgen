@@ -12,15 +12,25 @@ class Weight(object):
         return self._hash
 
     def __eq__(self, other):
+        if not isinstance(other, Weight):
+            return NotImplemented
         return self.components == other.components
 
+    def _check_length(self, other):
+        if len(self.components) != len(other.components):
+            raise ValueError(
+                "weights of different lengths: {} and {}".format(self, other)
+            )
+
     def __add__(self, other):
+        self._check_length(other)
         return Weight(x + y for x, y in zip(self, other))
 
     def __neg__(self):
         return Weight(-x for x in self)
 
     def __sub__(self, other):
+        self._check_length(other)
         return Weight(x - y for x, y in zip(self, other))
 
     def __mul__(self, other):

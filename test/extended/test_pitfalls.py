@@ -12,7 +12,6 @@ from fractions import Fraction
 import pytest
 
 from basisgen import EFT, Field, L_spinor, algebra, boson, fermion, irrep, scalar, vector
-from basisgen.explicit_basis import green_basis
 from basisgen.lorentz import Chirality, spinor_type
 from basisgen.reality import RealFieldWarning
 from basisgen.serialization import validate
@@ -29,7 +28,7 @@ def S(name, rep=None, charges=(), **options):
 def basis(algebra_, fields, dimension=4, **options):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return green_basis(EFT(algebra_, fields), dimension, **options)
+        return EFT(algebra_, fields).green_basis(dimension, **options)
 
 
 def contents(explicit_basis):
@@ -53,7 +52,7 @@ class TestConjugates:
     def test_real_fields(self):
         T = S("Tr", TRIPLET)
         real = basis(SU2, [T])
-        assert contents(real) == {("(Tr)^2", 0), ("(Tr)^2", 2), ("(Tr)^4", 0)}
+        assert contents(real) == {("Tr^2", 0), ("Tr^2", 2), ("Tr^4", 0)}
         doc = real.to_document(hermiticity=True)
         assert doc["model"]["fields"][0]["self_conjugate"] is True
         # with the conjugate: a complex triplet, with more operators
@@ -63,7 +62,7 @@ class TestConjugates:
     def test_real_field_in_a_complex_irrep_is_refused_in_documents(self):
         t = S("t", irrep("SU3", "1 0"), number_of_flavors=3)
         explicit = basis(SU3, [t])
-        assert contents(explicit) == {("(t)^3", 0)}
+        assert contents(explicit) == {("t^3", 0)}
         with pytest.raises(ValueError, match="add its conjugate"):
             explicit.to_document(hermiticity=True)
 
@@ -77,7 +76,7 @@ class TestConjugates:
         warning; documents refuse it (above)."""
         t = S("t", irrep("SU3", "1 0"), number_of_flavors=3)
         with pytest.warns(RealFieldWarning, match="add its conjugate"):
-            green_basis(EFT(SU3, [t]), 4)
+            EFT(SU3, [t]).green_basis(4)
 
     def test_real_fields_are_neutral(self):
         c, cc = S("c", None, [1]), S("cc", None, [-1])  # a hand-made 'conjugate'
@@ -87,7 +86,7 @@ class TestConjugates:
     def test_missing_conjugate_is_reported(self):
         H = S("H", DOUBLET, [Fraction(1, 2)])
         with pytest.warns(RealFieldWarning, match="U\\(1\\) charges"):
-            green_basis(EFT(SU2, [H]), 4)
+            EFT(SU2, [H]).green_basis(4)
 
     def test_the_warning_points_at_the_call(self):
         """Through every entry point, the warning is attributed to the
@@ -97,7 +96,7 @@ class TestConjugates:
 
         eft = EFT(SU2, [S("H", DOUBLET, [Fraction(1, 2)])])
         for call in (
-            lambda: green_basis(eft, 4),
+            lambda: eft.green_basis(4),
             lambda: eft.explicit_operators(4),
             lambda: explicit_operators(eft, 4),
             lambda: counterterm_basis(eft, 4),
@@ -113,7 +112,7 @@ class TestConjugates:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             warnings.simplefilter("ignore", RealFieldWarning)
-            assert green_basis(EFT(SU3, [t]), 4).count() == 1
+            assert EFT(SU3, [t]).green_basis(4).count() == 1
 
     @pytest.mark.parametrize("lorentz", ["L", "Dirac"])
     def test_fermions_need_their_conjugates(self, lorentz):
@@ -123,8 +122,8 @@ class TestConjugates:
             n = Field("n", None, None, [], fermion, Fraction(3, 2), lorentz=spinor_type(Chirality.DIRAC))
         explicit = basis(None, [n], 4)
         # only powers of n: no kinetic term
-        assert ("(n)^2", 0) in contents(explicit)
-        assert all(content.startswith("(n)^") for content, _ in contents(explicit))
+        assert ("n^2", 0) in contents(explicit)
+        assert all(content.startswith("n^") for content, _ in contents(explicit))
         with pytest.raises(ValueError, match="conjugate"):
             explicit.to_document(hermiticity=True)
 
@@ -133,7 +132,7 @@ class TestConjugates:
         a^3, ... (both a and a* are in every power)."""
         a = S("a")
         explicit = basis(None, [a, a.conjugate], 2)
-        assert contents(explicit) == {("a", 0), ("a*", 0), ("(a)^2", 0), ("a a*", 0), ("(a*)^2", 0)}
+        assert contents(explicit) == {("a", 0), ("a*", 0), ("a^2", 0), ("a a*", 0), ("a*^2", 0)}
 
 
 class TestCharges:
@@ -201,24 +200,25 @@ class TestFieldDefinitions:
             basis(algebra_, [h, h.conjugate], 4)
 
     def test_fields_with_the_same_name(self):
-        """Two different fields with one name get different ids in the
-        documents (and the same display name)."""
+        """Two different fields with one name are refused."""
         h, other = S("h", DOUBLET, [1]), S("h", TRIPLET, [0])
-        doc = basis(SU2, [h, h.conjugate, other]).to_document(hermiticity=True)
-        assert validate(doc) == []
-        assert [field["name"] for field in doc["model"]["fields"]] == ["h", "h2"]
-        assert doc["model"]["fields"][1]["display"] == "h"
+        with pytest.raises(ValueError, match="two different fields are named h"):
+            EFT(SU2, [h, h.conjugate, other])
 
     def test_a_field_listed_twice(self):
         h = S("h", DOUBLET, [1])
-        assert contents(basis(SU2, [h, h.conjugate, h, h.conjugate])) == contents(basis(SU2, [h, h.conjugate]))
+        with pytest.raises(ValueError, match="listed twice"):
+            EFT(SU2, [h, h.conjugate, h, h.conjugate])
 
     def test_field_names_are_sanitized(self):
-        for name, identifier in [("H+", "H"), ("my field", "myfield"), ("1phi", "f1phi"), ("", "f")]:
+        for name, identifier in [("H+", "H"), ("1phi", "f1phi")]:
             f = S(name, None, [1])
             doc = basis(None, [f, f.conjugate], 2).to_document(hermiticity=True)
             assert validate(doc) == []
             assert doc["model"]["fields"][0]["name"] == identifier
+        for name in ["", "my field", "a#1"]:
+            with pytest.raises((TypeError, ValueError)):
+                S(name, None, [1])
 
     def test_coefficient_names_are_unique(self):
         doc = basis(None, [S("a"), S("a2")], 2).to_document(hermiticity=True)
@@ -247,7 +247,7 @@ class TestVersions:
         on_shell = eft.invariants(6).count()
         off_shell = eft.invariants(6, use_eom=False).count()
         assert (on_shell, off_shell) == (5, 9)
-        assert basis(SU2, self.fields(), 6).count_parameters() == off_shell
+        assert basis(SU2, self.fields(), 6).count(flavors=True) == off_shell
 
     def test_use_eom_of_the_constructor(self):
         eft = EFT(SU2, self.fields(), use_eom=False)
@@ -293,13 +293,13 @@ class TestOptionsThatSurprise:
         """Without the statistics reduction, `ibp=True` takes the slots of
         identical fields as distinguishable: phi phi phi* phi* D^2 has 5
         monomials, 10 - 4 = 6 'operators' modulo total derivatives, and 3
-        operators with both reductions (the default of `green_basis`)."""
+        operators with both reductions (the default of `EFT.green_basis`)."""
         phi = S("phi", None, [1])
         eft = EFT(None, [phi, phi.conjugate])
 
         def count(**options):
             explicit = eft.explicit_operators(6, **options)
-            return {(str(operator), n): c for (operator, n), c in explicit.counts().items()}["(phi)^2 (phi*)^2", 2]
+            return {(str(operator), n): c for (operator, n), c in explicit.count(by_class=True).items()}["phi^2 phi*^2", 2]
 
         assert count(ibp=False, reduce_statistics=False) == 5
         assert count(ibp=True, reduce_statistics=False) == 6
@@ -319,17 +319,18 @@ class TestOptionsThatSurprise:
         def parameters(scheme):
             explicit = eft.explicit_operators(4, scheme=scheme, ibp=True)
             return {
-                (str(operator), k): sum(item.count_parameters() for item in items)
+                (str(operator), k): sum(item.count(flavors=True) for item in items)
                 for (operator, k), items in explicit.items()
-            }.get(("(n)^2", 1), 0)
+            }.get(("n^2", 1), 0)
 
         assert parameters(Scheme(eta=-1)) == parameters(Scheme(eta=1)) == 0
         assert parameters(Scheme(gamma5=Gamma5Scheme.BMHV, eta=-1)) == 3
         assert parameters(Scheme(gamma5=Gamma5Scheme.BMHV, eta=1)) == 1
 
-    def test_no_fermionic_operators_below_rank_zero(self):
+    def test_negative_gamma_rank_is_refused(self):
         psi = Field("psi", None, None, [1], fermion, Fraction(3, 2), lorentz=spinor_type(Chirality.DIRAC))
-        assert basis(None, [psi, psi.conjugate], 4, max_gamma_rank=-1) == {}
+        with pytest.raises(ValueError, match="max_gamma_rank"):
+            basis(None, [psi, psi.conjugate], 4, max_gamma_rank=-1)
 
     def test_hermiticity_needs_the_reductions(self):
         H = S("H", DOUBLET, [Fraction(1, 2)])
@@ -340,7 +341,7 @@ class TestOptionsThatSurprise:
 
     def test_theories_need_hermiticity(self):
         H = S("H", DOUBLET, [Fraction(1, 2)])
-        doc = basis(SU2, [H, H.conjugate]).to_document()
+        doc = basis(SU2, [H, H.conjugate]).to_document(hermiticity=False)
         with pytest.raises(ValueError, match="hermiticity"):
             free_theory(doc)
         assert free_theory(doc, allow_unanalysed=True)["terms"]
@@ -377,7 +378,7 @@ class TestIrrepDefinitions:
         s = S("s", None, [1])
         B = Field.strength_tensor("B", None)
         explicit = basis(None, [s, s.conjugate, B], 6)
-        assert ("s s* (B)^2", 0) in contents(explicit) and ("(s)^2 (B)^2", 0) not in contents(explicit)
+        assert ("s s* B^2", 0) in contents(explicit) and ("s^2 B^2", 0) not in contents(explicit)
 
     def test_product_of_trivial_irreps(self):
         trivial = irrep("", "")
@@ -444,7 +445,7 @@ class TestVectorLikeFermions:
             eft, _ = model("", [("chi", "L", "", (1,))] + specs + [("B", "X", "", (0,))])
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                explicit = counterterm_basis(eft, 4) if counterterms else green_basis(eft, 4, scheme=scheme)
+                explicit = counterterm_basis(eft, 4) if counterterms else eft.green_basis(4, scheme=scheme)
             # the classes of the vector-like fermion alone (and B)
             return sum(
                 item.count() for (operator, _), items in explicit.items() for item in items

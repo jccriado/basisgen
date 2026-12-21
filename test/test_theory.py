@@ -5,7 +5,6 @@ from fractions import Fraction
 
 from basisgen import EFT, Field, L_spinor, algebra, boson, fermion, irrep, scalar
 from basisgen.algebras import SemisimpleAlgebra
-from basisgen.explicit_basis import green_basis
 from basisgen.feynrules import ModelWriter
 from basisgen.lorentz import Chirality, spinor_type
 from basisgen.optional_sympy_import import sp
@@ -36,7 +35,7 @@ def uv_document():
     gauge field A: the general renormalizable theory (canonical kinetic
     terms, masses mphi and Msigma, a free coupling `lam...` for every other
     operator)."""
-    basis = green_basis(EFT(U1, [PHI, PHI.conjugate, SIGMA, SIGMA.conjugate, A]), 4)
+    basis = EFT(U1, [PHI, PHI.conjugate, SIGMA, SIGMA.conjugate, A]).green_basis(4)
     doc = basis.to_document(hermiticity=True)
     doc["theory"] = canonical_theory(doc, {"phi": "mphi", "sigma": "Msigma"})
     return doc
@@ -44,7 +43,7 @@ def uv_document():
 
 def eft_document(max_dimension):
     """The Green's basis of phi and A."""
-    return green_basis(EFT(U1, [PHI, PHI.conjugate, A]), max_dimension).to_document(hermiticity=True)
+    return EFT(U1, [PHI, PHI.conjugate, A]).green_basis(max_dimension).to_document(hermiticity=True)
 
 
 def canonical_fields_document():
@@ -58,7 +57,7 @@ def canonical_fields_document():
     H = Field("H", scalar, doublet, [Fraction(1, 2)], boson, 1)
     B = Field.strength_tensor("B", singlet, [0])
     fields = [psi, psi.conjugate, l, l.conjugate, phi, H, H.conjugate, B]
-    doc = green_basis(EFT(su2, fields), 4).to_document(hermiticity=True)
+    doc = EFT(su2, fields).green_basis(4).to_document(hermiticity=True)
     doc["theory"] = canonical_theory(doc, {"psi": "Mpsi", "phi": "Mphi", "H": "mH"})
     return doc
 
@@ -199,7 +198,7 @@ class TestConjugateRepresentations(unittest.TestCase):
                   lorentz=spinor_type(Chirality.DIRAC))
         S = Field("Sx", scalar, irrep("SU3", "0 1"), [Fraction(1, 3)], boson, 1)
         fields = [q, q.conjugate, e, e.conjugate, S, S.conjugate]
-        cls.doc = green_basis(EFT(su3, fields), 4).to_document(hermiticity=True)
+        cls.doc = EFT(su3, fields).green_basis(4).to_document(hermiticity=True)
         cls.doc["theory"] = canonical_theory(cls.doc, {"Sx": "MS", "q": "Mq", "e": "Me"})
 
     def test_class_is_the_conjugate(self):
@@ -217,7 +216,7 @@ class TestConjugateRepresentations(unittest.TestCase):
         su3 = algebra("SU3")
         psi = Field("psi", None, irrep("SU3", "0 1"), [0], fermion, 1.5,
                     lorentz=spinor_type(Chirality.DIRAC))
-        doc = green_basis(EFT(su3, [psi, psi.conjugate]), 4).to_document(hermiticity=True)
+        doc = EFT(su3, [psi, psi.conjugate]).green_basis(4).to_document(hermiticity=True)
         doc["theory"] = canonical_theory(doc, {"psi": "Mpsi"})
         with self.assertRaisesRegex(NotImplementedError, "fermions in conjugate"):
             ModelWriter(doc, "Plain")
@@ -294,7 +293,7 @@ class TestCanonicalFields(unittest.TestCase):
         su2 = algebra("SU2")
         chi = Field("chi", None, irrep("SU2", "0"), [1], fermion, 1.5,
                     lorentz=spinor_type(Chirality.DIRAC))
-        doc = green_basis(EFT(su2, [chi, chi.conjugate]), 4).to_document(hermiticity=True)
+        doc = EFT(su2, [chi, chi.conjugate]).green_basis(4).to_document(hermiticity=True)
         names = {op["id"]: op["coefficient"]["name"] for cls in doc["classes"] for op in cls["operators"]}
         for complete, expected in ((False, "-Mchi"), (True, "-Mchi + I*lamchichicx1")):
             theory = canonical_theory(doc, {"chi": "Mchi"}, complete=complete)

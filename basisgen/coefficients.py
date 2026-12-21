@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import functools
 from fractions import Fraction
 from functools import reduce
@@ -7,7 +9,7 @@ from operator import add, mul
 from basisgen.algebras import SimpleAlgebra
 from basisgen.irrep_bases import IrrepBasis
 from basisgen.optional_sympy_import import sp
-from basisgen.radicals import RADICALS, CoercionFailed
+from basisgen.radicals import RADICALS, CoercionFailed, exact_number
 
 try:
     from sympy.polys.matrices import DomainMatrix
@@ -132,6 +134,8 @@ def irrep_matrices(irrep, basis):
 
     out = []
     split_matrices = [_simple_irrep_matrices(irrep, basis) for irrep in irrep.split()]
+    if not split_matrices:  # the trivial algebra: no simple roots
+        return out
     total = reduce(mul, (m[0][0].shape[0] for m in split_matrices))
     left = 1
 
@@ -218,19 +222,9 @@ def cholesky(A: sp.Matrix) -> sp.Matrix:
 
 
 def simplified(value):
-    """`sp.nsimplify(sp.expand(value))` of an exact number. A rational or
-    Gaussian rational with numerators and denominators up to 1000 is the
-    result as it is: nsimplify looks for it numerically, among the
-    fractions with these bounds, and finds it."""
-    value = sp.expand(value)
-    real, rest = value.as_coeff_Add()
-    imaginary, unit = rest.as_coeff_Mul()
-    if (unit is sp.I or rest == 0) and all(
-        part.is_Rational and abs(part.p) <= 1000 and part.q <= 1000
-        for part in (real, imaginary)
-    ):
-        return value
-    return sp.nsimplify(value)
+    """The canonical form of an exact number
+    (`basisgen.radicals.exact_number`)."""
+    return exact_number(value)
 
 
 def sparse_rows(matrix):
@@ -518,13 +512,39 @@ def converter(domain):
 
 
 def singlet_coefficients(irreps, bases=None):
-    """Basis of invariant tensors of the product of `irreps` in `bases`."""
+    """Basis of invariant tensors of the product of `irreps` (of one
+    algebra) in `bases`: one `"standard"` or `"dual"` (or `IrrepBasis`) per
+    irrep, all standard by default."""
+    from basisgen.representations import Irrep
+
+    if isinstance(irreps, Irrep):
+        raise TypeError(
+            "singlet_coefficients needs a list of irreps ([a, b, ...]), not one "
+            "irrep: {}".format(irreps)
+        )
     irreps = list(irreps)
+    if not all(isinstance(irrep, Irrep) for irrep in irreps):
+        raise TypeError("singlet_coefficients needs irreps (made with basisgen.irrep)")
+    if irreps and any(irrep.algebra != irreps[0].algebra for irrep in irreps):
+        raise ValueError(
+            "the irreps must be of one algebra: {}".format(
+                ", ".join(sorted({str(irrep.algebra) for irrep in irreps}))
+            )
+        )
+    if bases is None:
+        bases = [IrrepBasis.STANDARD for _ in irreps]
+    if isinstance(bases, (str, IrrepBasis)):
+        raise ValueError("bases needs one 'standard' or 'dual' per irrep")
+    bases = [IrrepBasis.of(basis) for basis in bases]
+    if len(bases) != len(irreps):
+        raise ValueError(
+            "bases needs one 'standard' or 'dual' per irrep: {} for {} irreps".format(
+                len(bases), len(irreps)
+            )
+        )
     if not irreps or any(irrep.algebra.rank == 0 for irrep in irreps):
         # no fields, or no gauge group: the only invariant is the number 1
         return [SingletCoefficients({(): sp.S.One})]
-    if bases is None:
-        bases = [IrrepBasis.STANDARD for _ in irreps]
     return [
         SingletCoefficients(coefficients)
         for coefficients in _singlet_coefficients(tuple(irreps), tuple(bases))

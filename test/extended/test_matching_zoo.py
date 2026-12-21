@@ -10,7 +10,7 @@ import pytest
 
 from basisgen import models
 from basisgen.feynrules import Conventions
-from basisgen.matching import check, edit, feynrules_files, matching_problem
+from basisgen.matching import MatchingProblem, check, edit, feynrules_files, matching_problem
 from basisgen.serialization import validate
 
 from test.extended import pipeline
@@ -71,6 +71,12 @@ class TestMatchingProblems:
         assert len(wilson) == len(eft["theory"]["terms"])
         for side in (uv, eft):
             assert round_trip_errors(side, Conventions.generic(side))[:3] == []
+        if any(not factor["algebra"].startswith("A") for factor in uv["model"]["gauge"]["factors"]):
+            # the FeynRules text declares SU(N) gauge groups only
+            # (`TestChoices.test_other_groups`)
+            with pytest.raises(NotImplementedError, match="SU\\(N\\)"):
+                feynrules_files(problem)
+            return
         files = feynrules_files(problem)
         assert any(name.endswith(".fr") for name in files)
 
@@ -120,6 +126,18 @@ class TestChoices:
     def model(self):
         return BY_NAME["SU(2) fermions"]
 
+    def test_other_groups(self):
+        """A matching problem of an SO(5) model is written (for the tools
+        that read its documents); only its FeynRules text, which declares
+        SU(N) gauge groups only, is refused."""
+        model = BY_NAME["SO(5) spinor"]
+        problem = pipeline.quiet(
+            matching_problem, model.algebra, model.eft.fields, ["phi"], {"phi": "Mphi"}, eft_dimension=5)
+        check(problem)
+        assert MatchingProblem.load(json.dumps(problem)) == problem
+        with pytest.raises(NotImplementedError, match="SU\\(N\\)"):
+            feynrules_files(problem)
+
     def test_heavy_fields_need_masses(self):
         model = BY_NAME["two real scalars"]
         with pytest.raises(ValueError):
@@ -127,11 +145,12 @@ class TestChoices:
 
     def test_only_gauge_fields_light(self):
         """A heavy quark in QCD (or a heavy electron in QED: the
-        Euler-Heisenberg EFT) is refused: the EFT must have a light field
-        besides the gauge fields."""
+        Euler-Heisenberg EFT): the EFT is the pure gauge theory."""
         model = BY_NAME["QCD"]
-        with pytest.raises(ValueError, match="besides the gauge fields must be light"):
-            pipeline.quiet(matching_problem, model.algebra, model.eft.fields, ["q"], {"q": "Mq"})
+        problem = pipeline.quiet(
+            matching_problem, model.algebra, model.eft.fields, ["q"], {"q": "Mq"}
+        )
+        assert [field["name"] for field in problem["eft"]["document"]["model"]["fields"]] == ["G"]
 
     def test_unknown_heavy_field(self):
         model = BY_NAME["two real scalars"]
@@ -156,9 +175,20 @@ class TestChoices:
 
     def test_bad_names(self):
         model = BY_NAME["two real scalars"]
-        for options in (dict(uv_name="1UV"), dict(eft_name="a b"), dict(uv_name="X", eft_name="X")):
+        for options in (dict(uv_name=""), dict(uv_name="X", eft_name="X")):
             with pytest.raises(ValueError):
                 pipeline.quiet(matching_problem, model.algebra, model.eft.fields, ["b"], {"b": "Mb"}, **options)
+
+    def test_names_for_the_tools(self):
+        """Model names that FeynRules does not take are the tools' concern:
+        the problem is made, and its FeynRules model needs another name."""
+        model = BY_NAME["two real scalars"]
+        problem = pipeline.quiet(matching_problem, model.algebra, model.eft.fields, ["b"], {"b": "Mb"},
+                                 uv_name="1UV", eft_name="a b")
+        check(problem)
+        with pytest.raises(ValueError, match="model name"):
+            feynrules_files(problem)
+        assert any(name.endswith(".fr") for name in feynrules_files(problem, "UV"))
 
     def test_mass_names(self):
         model = BY_NAME["two real scalars"]

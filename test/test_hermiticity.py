@@ -4,10 +4,9 @@ from fractions import Fraction
 import numpy as np
 
 from basisgen import EFT, Field, L_spinor, algebra, boson, fermion, irrep, scalar
-from basisgen.explicit_basis import green_basis
 from basisgen.feynrules import ModelWriter
 from basisgen.serialization import to_document, validate
-from basisgen.smeft import smeft
+from basisgen.standard_model import smeft
 from basisgen.theory import free_theory
 
 from test.feynrules_eval import GAMMA_UP, FieldStore, evaluate_monomial, evaluate_operator
@@ -168,7 +167,7 @@ class TestSMEFTHermiticity(unittest.TestCase):
         for cls, op in self.operators():
             h, n = op["hermiticity"], op["coefficient"]["n_components"]
             real += n if h["kind"] == "self" else 2 * n * h["keep"]
-        self.assertEqual(real, self.basis.count_parameters())
+        self.assertEqual(real, self.basis.count(flavors=True))
         conjugate = [
             op["hermiticity"]["keep"] for cls, op in self.operators()
             if op["hermiticity"]["kind"] == "pair" and not self.self_conjugate(cls)
@@ -233,9 +232,9 @@ class TestSMEFTHermiticity(unittest.TestCase):
         """The text of the document: one line per operator, '+ h.c.' on
         the kept pair operators, a note on their conjugates; the basis
         prints it with hermiticity=True."""
-        from basisgen.serialization import from_document
+        from basisgen.serialization import Document
 
-        text = from_document(self.doc).to_text()
+        text = Document.load(self.doc).to_text()
         self.assertEqual(self.basis.to_text(hermiticity=True), text)
         pairs = [op["hermiticity"]["keep"] for _, op in self.operators()
                  if op["hermiticity"]["kind"] == "pair"]
@@ -263,7 +262,7 @@ class TestRealFlavoredCoefficients(unittest.TestCase):
                   number_of_flavors=2)
         Xi = Field("Xi", scalar, irrep("SU2", "2"), [0], boson, 1, number_of_flavors=2)
         fields = [H, H.conjugate, l, l.conjugate, Xi]
-        cls.doc = green_basis(EFT(algebra("SU2"), fields), 4).to_document(hermiticity=True)
+        cls.doc = EFT(algebra("SU2"), fields).green_basis(4).to_document(hermiticity=True)
         cls.ops = {op["coefficient"]["name"]: op for c in cls.doc["classes"] for op in c["operators"]}
 
     def test_reality(self):
@@ -290,7 +289,7 @@ class TestRealFlavoredCoefficients(unittest.TestCase):
 
 
 def _without_commutator_lines(candidates):
-    """`invariant_tensors.candidates` without the lines T^E contracted with
+    """`invariant_tensors.iter_candidates` without the lines T^E contracted with
     f^ABE or d^ABE, which would otherwise write (T^A T^B)_ij of identical
     adjoints with a definite symmetry and never reach the case tested."""
     def wrapped(n, slot_kinds):
@@ -329,10 +328,11 @@ class TestMixedPhases(unittest.TestCase):
         gauge_structures._named_tensors.cache_clear()
         try:
             with mock.patch.object(
-                gauge_structures, "candidates", _without_commutator_lines(gauge_structures.candidates)
+                gauge_structures, "iter_candidates",
+                _without_commutator_lines(gauge_structures.iter_candidates)
             ):
-                cls.basis = green_basis(
-                    eft, 4, content_filter=lambda op: sorted(f.name for f in op.content) == ["O", "S", "S*"]
+                cls.basis = eft.green_basis(
+                    4, content_filter=lambda op: sorted(f.name for f in op.content) == ["O", "S", "S*"]
                 )
                 cls.doc = to_document(cls.basis, hermiticity=True)
         finally:
@@ -350,7 +350,7 @@ class TestMixedPhases(unittest.TestCase):
         # the real parameters of the class: 3 + 3 + 1
         self.assertEqual([op["coefficient"]["n_components"] for op in ops], [3, 3, 1])
         self.assertEqual(sum(op["coefficient"]["n_components"] for op in ops),
-                         sum(item.count_parameters() for key, items in self.basis.items()
+                         sum(item.count(flavors=True) for key, items in self.basis.items()
                              if key[0].dimension == 4 for item in items))
         for seed in range(2):
             store = RealStore(self.doc, seed)

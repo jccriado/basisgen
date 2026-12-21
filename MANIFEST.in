@@ -1,0 +1,10 @@
+# The source distribution: the package (setup.py adds its modules and data),
+# and what its tests and documentation need besides it.
+include README.md LICENSE CONTRIBUTING.md
+include test/*.py
+recursive-include test/extended *.py *.md
+recursive-include docs *.py *.md *.json *.css *.jinja2
+recursive-include examples *.py
+recursive-include basisgen/schema *.json
+recursive-include basisgen/webapp/static *.html *.js *.css
+global-exclude __pycache__ *.py[cod] .DS_Store

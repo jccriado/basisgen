@@ -1,0 +1,27 @@
+/* The sidebar of the whole site (module.html.jinja2): the pages and "API"
+   in bold, each level of the tree indented, the current page or module
+   marked. */
+nav.pdoc .site-nav > li {
+    margin-bottom: .6rem;
+}
+nav.pdoc .site-nav > li > a,
+nav.pdoc .site-nav > li > span {
+    display: block;
+    padding: .2rem 0 .2rem var(--pad);
+    font-weight: bold;
+}
+nav.pdoc .site-nav ul {
+    --indent: 1rem;
+}
+nav.pdoc .site-nav ul ul {
+    --indent: 2rem;
+}
+nav.pdoc .site-nav ul ul ul {
+    --indent: 3rem;
+}
+nav.pdoc .site-nav ul ul a {
+    font-size: .9em;
+}
+nav.pdoc .site-nav li.current > a {
+    color: var(--link);
+}

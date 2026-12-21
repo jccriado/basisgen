@@ -10,6 +10,7 @@ import sympy as sp
 
 from basisgen.counterterms import (
     add_counterterms,
+    chern_simons_relations,
     counterterm_basis,
     default_spurion_fields,
     has_gauge_field,
@@ -17,7 +18,6 @@ from basisgen.counterterms import (
     spurion_basis,
 )
 from basisgen.explicit import Scheme
-from basisgen.explicit_basis import green_basis
 from basisgen.feynrules import Conventions
 from basisgen.ibp import ContentReduction
 from basisgen.omega import omega_document
@@ -26,7 +26,7 @@ from basisgen.theory import free_theory
 
 from test.extended import pipeline
 from test.extended.common import EXTENDED, case
-from test.extended.zoo import BY_NAME
+from test.extended.zoo import BY_NAME, gauged
 from test.lorentz4d import count_4d_with_ibp, momentum_count_with_statistics
 from test.test_feynrules import round_trip_errors
 
@@ -43,7 +43,7 @@ NOT_CHIRAL = ["QED", "QCD", "SU(2) doublet", "real scalar and neutral fermions",
 
 
 def chiral_cases():
-    return [case(BY_NAME[name], ext=not quick, id=name) for name, quick in CHIRAL]
+    return [case(gauged(BY_NAME[name]), ext=not quick, id=name) for name, quick in CHIRAL]
 
 
 def bases(model, dimension=4):
@@ -85,7 +85,7 @@ class TestCounterterms:
             assert doc["conventions"]["gamma5"] == "BMHV"
             assert doc["options"]["hermiticity"] is True
             operators = [op for cls in doc["classes"] for op in cls["operators"]]
-            assert sum(pipeline.operator_parameters(op) for op in operators) == basis.count_parameters()
+            assert sum(pipeline.operator_parameters(op) for op in operators) == basis.count(flavors=True)
             gauge = {f["name"] for f in doc["model"]["fields"] if f["lorentz"] == "gauge_field"}
             assert gauge
             for cls in doc["classes"]:
@@ -94,14 +94,23 @@ class TestCounterterms:
     def test_oracle(self, model):
         """Per content: at least as many operators as their 4D rank
         modulo our total derivatives, which is at least the 4D count in
-        momentum space with pure-gauge gauge fields (a lower bound)."""
+        momentum space with pure-gauge gauge fields (a lower bound). The
+        total derivatives epsilon f F A A, which the reduction of a class
+        does not see, are removed as the basis does: those contents are
+        compared with the momentum count only."""
         counterterms, _ = bases(model)
         for operator, n in counterterms:
             reduction = ContentReduction(operator, n, scheme=Scheme.BMHV_4D)
+            relations = chern_simons_relations(counterterms.eft, reduction)
+            if relations:
+                reduction = reduction.with_relations(relations)
             ours = sum(sector.multiplicity * sector.n_flavor_components for sector in reduction.sectors())
-            assert ours == sum(item.count_parameters() for item in counterterms[operator, n])
+            assert ours == sum(item.count(flavors=True) for item in counterterms[operator, n])
             rank = count_4d_with_ibp(operator, n, scheme=Scheme.BMHV_4D)
             momentum = momentum_count_with_statistics(operator, n, scheme=Scheme.BMHV_4D)
+            if relations:
+                assert ours >= momentum, (str(operator), n)
+                continue
             assert ours >= rank, (str(operator), n)
             if all(field.number_of_flavors == 1 for field in operator.content):
                 assert rank >= momentum, (str(operator), n)
@@ -145,7 +154,9 @@ class TestCounterterms:
             assert validate(omega) == []
             record = omega["options"]["counterterms"]
             assert (record["form"], record["unitary"]) == ("omega", unitary)
-            assert [op["id"] for cls in omega["classes"] for op in cls["operators"]] == ids
+            # the classes with one content in Omega are merged: the same
+            # operators, in another order
+            assert sorted(op["id"] for cls in omega["classes"] for op in cls["operators"]) == sorted(ids)
             with pytest.raises(ValueError, match="already"):
                 omega_document(omega)
         counterterms, _ = bases(model)
@@ -223,7 +234,7 @@ class TestRepeatedFactors:
         eft, _ = build("SU2 x SU2", [
             ("lL", "L", "1 0", (-1,)), ("lR", "R", "0 1", (-1,)), ("WL", "X", "2 0"), ("WR", "X", "0 2"),
         ])
-        base = pipeline.quiet(green_basis, eft, 4).to_document(hermiticity=True)
+        base = pipeline.quiet(eft.green_basis, 4).to_document(hermiticity=True)
         base["theory"] = free_theory(base)
         counterterms, _ = self.bases()
         merged = add_counterterms(base, pipeline.quiet(counterterms.to_document))
@@ -249,7 +260,7 @@ def test_no_chiral_fermions_no_counterterms(name):
 class TestOptions:
     def test_spurion_fields(self):
         """`spurion_fields` restricts the fields that carry a spurion."""
-        model = BY_NAME["SU(2) fermions"]
+        model = gauged(BY_NAME["SU(2) fermions"])
         fields = model.fields
         only = pipeline.quiet(counterterm_basis, model.eft, 4, spurion_fields=[fields["e"]])
         both = pipeline.quiet(counterterm_basis, model.eft, 4)
@@ -258,7 +269,7 @@ class TestOptions:
         assert only.count() < both.count()
 
     def test_options_must_agree(self):
-        model = BY_NAME["chiral U(1)"]
+        model = gauged(BY_NAME["chiral U(1)"])
         counterterms = pipeline.quiet(counterterm_basis, model.eft, 4)
         spurions = pipeline.quiet(spurion_basis, model.eft, 4, max_gamma_rank=2)
         with pytest.raises(ValueError, match="differ"):
@@ -267,7 +278,7 @@ class TestOptions:
     def test_ndr_counterterms_are_fewer(self):
         """In NDR nothing breaks the symmetry; with the scheme forced to
         NDR the 'counterterm' basis is smaller (no evanescent structures)."""
-        model = BY_NAME["SU(2) fermions"]
+        model = gauged(BY_NAME["SU(2) fermions"])
         bmhv = pipeline.quiet(counterterm_basis, model.eft, 4)
         ndr = pipeline.quiet(counterterm_basis, model.eft, 4, scheme=Scheme.NDR_4D)
         assert 0 < ndr.count() <= bmhv.count()

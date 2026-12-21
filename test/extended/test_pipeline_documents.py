@@ -12,7 +12,6 @@ from basisgen import serialization
 from basisgen.feynrules import Conventions, ModelWriter, check_export_options, write_feynrules_model
 from basisgen.serialization import (
     Document,
-    from_document,
     invariance_errors,
     select_classes,
     used_tensors,
@@ -60,7 +59,7 @@ class TestDocuments:
         assert set(doc["tensors"]) == used_tensors(doc)
         operators = [op for cls in doc["classes"] for op in cls["operators"]]
         assert len(operators) == model.basis().count()
-        assert sum(op["coefficient"]["n_components"] for op in operators) == model.basis().count_parameters()
+        assert sum(op["coefficient"]["n_components"] for op in operators) == model.basis().count(flavors=True)
 
     def test_model_section(self, model):
         doc = model.document()
@@ -144,9 +143,16 @@ class TestDocuments:
             with pytest.raises(NotImplementedError, match="conjugate"):
                 ModelWriter(doc, "Zoo", Conventions.generic(doc))
             pytest.skip("FeynRules output: %s" % problems[0])
-        assert problems == []
         conventions = Conventions.generic(doc)
         assert feynrules_errors(doc, conventions)[:3] == []
+        if any("SU(N)" in problem for problem in problems):
+            # the terms are written, but the text declares SU(N) gauge
+            # groups only: it is refused
+            assert all("SU(N)" in problem for problem in problems)
+            with pytest.raises(NotImplementedError, match="SU\\(N\\)"):
+                ModelWriter(doc, "Zoo", conventions).fr_file()
+            return
+        assert problems == []
         text = ModelWriter(doc, "Zoo", conventions).fr_file()
         assert text.count("[") == text.count("]") and text.count("{") == text.count("}")
         for field in doc["model"]["fields"]:

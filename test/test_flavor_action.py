@@ -27,7 +27,7 @@ from basisgen import EFT, Field, algebra, boson, irrep, scalar
 from basisgen.lorentz_structures import EpsilonPolicy
 from basisgen.reality import RealFieldWarning
 from basisgen.serialization import field_gauge_keys, parse_exact, to_document, validate
-from basisgen.smeft import smeft
+from basisgen.standard_model import smeft
 from basisgen.statistics_reduction import young_symmetrizer
 from basisgen.invariants import hook_product
 

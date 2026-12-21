@@ -14,11 +14,10 @@ from collections import Counter
 
 import numpy as np
 
-from basisgen import Field, L_spinor, Operator, R_spinor, fermion
+from basisgen import Field, L_spinor, FieldContent, R_spinor, fermion
 from basisgen.representations import IrrepCounter
 from basisgen.serialization import (
     Document,
-    from_document,
     invariance_errors,
     parse_exact,
     validate,
@@ -66,7 +65,7 @@ def v1_operators(operator):
             per_field.append([Counter({first: a, second: exponent - a}) for a in range(exponent + 1)])
     for choice in itertools.product(*per_field):
         content = sum(choice, Counter())
-        yield Operator(Counter({field: n for field, n in content.items() if n}))
+        yield FieldContent(Counter({field: n for field, n in content.items() if n}))
 
 
 def v1_count_with_ibp(operator, n_derivatives):
@@ -289,7 +288,7 @@ def document_errors(basis, doc, reality=True):
     loaded = json.loads(text)
     if loaded != doc:
         errors.append(("json", "the document changes in a JSON round trip"))
-    view, reloaded = Document(doc), from_document(text)
+    view, reloaded = Document(doc), Document.load(text)
     if view.to_text() != reloaded.to_text() or view.to_latex() != reloaded.to_latex():
         errors.append(("printers", "text of the reloaded document differs"))
     names = [op["coefficient"]["name"] for cls in doc["classes"] for op in cls["operators"]]
@@ -300,8 +299,8 @@ def document_errors(basis, doc, reality=True):
     if len(lines) != len(names) or len(set(lines)) != len(lines):
         errors.append(("text", "not one distinct line per operator"))
     parameters = sum(operator_parameters(op) for cls in doc["classes"] for op in cls["operators"])
-    if parameters != basis.count_parameters():
-        errors.append(("parameters", parameters, basis.count_parameters()))
+    if parameters != basis.count(flavors=True):
+        errors.append(("parameters", parameters, basis.count(flavors=True)))
     if not reality:
         return errors
     for seed in range(2):

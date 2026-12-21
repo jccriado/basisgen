@@ -17,7 +17,6 @@ import sympy as sp
 
 from basisgen import EFT, Field, algebra, boson, irrep, scalar
 from basisgen import serialization
-from basisgen.explicit_basis import green_basis
 from basisgen.feynrules import Conventions, ModelWriter, write_feynrules_model
 from basisgen.irrep_bases import IrrepBasis
 from basisgen.reality import (
@@ -35,7 +34,7 @@ from basisgen.reality import (
 from basisgen.serialization import (
     check_semantics,
     contract,
-    from_document,
+    Document,
     invariance_errors,
     parse_exact,
     validate,
@@ -66,7 +65,7 @@ def document(group, weight, dimension=4, strengths=True, scalars=(), name="Phi")
     for other, rep, charge in scalars:
         field = Field(other, scalar, irrep(group, rep), [charge], boson, 1)
         fields += [field, field.conjugate]
-    basis = green_basis(EFT(algebra(group), fields), dimension)
+    basis = EFT(algebra(group), fields).green_basis(dimension)
     return basis, basis.to_document(hermiticity=True)
 
 
@@ -158,7 +157,7 @@ class HermiticityChecks(unittest.TestCase):
                     if name == "Phi2_1":
                         norm = np.sum(np.abs(store.value("Phi", False, None, 0)) ** 2)
                         self.assertAlmostEqual(value, norm)
-        self.assertEqual(parameters, basis.count_parameters())
+        self.assertEqual(parameters, basis.count(flavors=True))
 
 
 class TestRealIrreps(HermiticityChecks):
@@ -198,7 +197,7 @@ class TestRealIrreps(HermiticityChecks):
         operators of a complex 5-plet are the same with and without a real
         one."""
         def ids(fields):
-            doc = green_basis(EFT(algebra("SU2"), fields), 4).to_document(hermiticity=True)
+            doc = EFT(algebra("SU2"), fields).green_basis(4).to_document(hermiticity=True)
             self.assertEqual(validate(doc), [])
             self.assertEqual(invariance_errors(doc), [])
             return {
@@ -406,7 +405,7 @@ class TestJointIndices(HermiticityChecks):
             {tuple(key): parse_exact(v) for key, v in doc["tensors"][entry["tensor"]]["components"]},
             {(i, i): 1 for i in range(4)},
         )
-        self.assertIn("Phi[a] Phi[b] cj1[a,b]", from_document(doc).to_text())
+        self.assertIn("Phi[a] Phi[b] c1[a,b]", Document.load(doc).to_text())
 
     def test_two_real_fields(self):
         """X real in (2, 2, 2, 2) and Y real in (2, 1, 2, 1): each has its
@@ -414,7 +413,7 @@ class TestJointIndices(HermiticityChecks):
         group = "SU2 x SU2 x SU2 x SU2"
         x = Field("X", scalar, irrep(group, "1 1 1 1"), [0], boson, 1)
         y = Field("Y", scalar, irrep(group, "1 0 1 0"), [0], boson, 1)
-        basis = green_basis(EFT(algebra(group), [x, y]), 4)
+        basis = EFT(algebra(group), [x, y]).green_basis(4)
         doc = basis.to_document(hermiticity=True)
         fields = {field["name"]: field for field in doc["model"]["fields"]}
         self.assertEqual(fields["X"]["gauge"], ["SU2_2xSU22_2xSU23_2xSU24_2"])
@@ -435,7 +434,7 @@ class TestJointIndices(HermiticityChecks):
         index per factor, and its operators do not change with a real
         bidoublet in the model."""
         def ids(fields):
-            doc = green_basis(EFT(algebra("SU2 x SU2"), fields), 4).to_document(hermiticity=True)
+            doc = EFT(algebra("SU2 x SU2"), fields).green_basis(4).to_document(hermiticity=True)
             self.assertEqual(validate(doc), [])
             entries = {field["name"]: field["gauge"] for field in doc["model"]["fields"]}
             return entries, {
@@ -553,7 +552,7 @@ class TestSO5(unittest.TestCase):
         phi = Field("Phi", scalar, irrep("SO5", "1 0"), [0], boson, 1)
         counts = EFT(algebra("SO5"), [phi]).invariants(4, use_eom=False)
         self.assertEqual(str(counts).splitlines(),
-                         ["(Phi)^2: 1", "(Phi)^2 D^2: 1", "(Phi)^4: 1"])
+                         ["Phi^2: 1", "Phi^2 D^2: 1", "Phi^4: 1"])
 
 
 if __name__ == "__main__":

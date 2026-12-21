@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 import sympy as sp
 
-from basisgen import Operator, irrep
+from basisgen import FieldContent, irrep
 from basisgen.explicit import Gamma5Scheme, Scheme, SlotList, slot_lists
 from basisgen.gauge_structures import GaugeSpace, gauge_structures, permute_key
 from basisgen.invariants import (

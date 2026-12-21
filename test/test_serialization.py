@@ -8,7 +8,7 @@ from basisgen.printers import LatexPrinter, TextPrinter
 from basisgen.serialization import (
     exact,
     exact_inverse,
-    from_document,
+    Document,
     gell_mann_chevalley,
     intertwiner,
     invariance_errors,
@@ -20,7 +20,7 @@ from basisgen.serialization import (
 )
 from basisgen.optional_sympy_import import sp
 from basisgen.radicals import RADICALS, CoercionFailed
-from basisgen.smeft import smeft
+from basisgen.standard_model import smeft
 
 
 def expressions(basis, printer):
@@ -100,14 +100,15 @@ class TestExactMatrices(unittest.TestCase):
 
 class TestSMEFTDocuments(unittest.TestCase):
     """Validation and round trip (printing from the document equals printing
-    from the basis) on SMEFT d <= 6."""
+    from the basis) on SMEFT d <= 6, with the operators as the reduction
+    chose them (`hermiticity=False`)."""
 
     @classmethod
     def setUpClass(cls):
         cls.cases = {}
         for flavors, ibp in [(1, False), (1, True), (3, True)]:
             basis = smeft(flavors).explicit_operators(6, ibp=ibp)
-            cls.cases[(flavors, ibp)] = (basis, to_document(basis))
+            cls.cases[(flavors, ibp)] = (basis, to_document(basis, hermiticity=False))
 
     def test_valid(self):
         for key, (_, doc) in self.cases.items():
@@ -119,15 +120,35 @@ class TestSMEFTDocuments(unittest.TestCase):
     def test_round_trip(self):
         for key, (basis, doc) in self.cases.items():
             with self.subTest(case=key):
-                loaded = from_document(json.dumps(doc))
+                loaded = Document.load(json.dumps(doc))
                 self.assertEqual(loaded.count(), basis.count())
-                self.assertEqual(loaded.count_parameters(), basis.count_parameters())
+                self.assertEqual(loaded.count(flavors=True), basis.count(flavors=True))
                 for printer in (TextPrinter(), LatexPrinter()):
                     self.assertEqual(loaded.expressions(printer), expressions(basis, printer))
 
+    def test_hermitian_counts(self):
+        """The document with hermitian operators (the default modulo IBP)
+        writes a pair of a self-conjugate class once, and has the counts of
+        the basis."""
+        for key, (basis, doc) in self.cases.items():
+            if not key[1]:
+                continue
+            with self.subTest(case=key):
+                hermitian = Document.load(to_document(basis))
+                self.assertTrue(hermitian.doc["options"]["hermiticity"])
+                self.assertLess(
+                    len(list(hermitian.operators())), len(list(Document.load(doc).operators()))
+                )
+                self.assertEqual(hermitian.count(), basis.count())
+                self.assertEqual(hermitian.count(flavors=True), basis.count(flavors=True))
+                self.assertEqual(hermitian.count(by_class=True), Document.load(doc).count(by_class=True))
+                self.assertEqual(
+                    hermitian.count(flavors=True, by_class=True), Document.load(doc).count(flavors=True, by_class=True)
+                )
+
     def test_regenerable(self):
         basis, doc = self.cases[(3, True)]
-        self.assertEqual(to_document(basis)["classes"], doc["classes"])
+        self.assertEqual(to_document(basis, hermiticity=False)["classes"], doc["classes"])
         self.assertTrue(doc["options"]["ibp"])
         self.assertEqual(doc["options"]["max_dimension"], "6")
 
@@ -144,7 +165,7 @@ class TestSMEFTDocuments(unittest.TestCase):
 
     def test_coefficients(self):
         _, doc = self.cases[(3, True)]
-        loaded = from_document(doc)
+        loaded = Document.load(doc)
         weinberg = [
             op for cls, op in loaded.operators()
             if {(c["field"], c["conjugate"], c["multiplicity"]) for c in cls["content"]}
@@ -225,7 +246,7 @@ class TestComponentTensors(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             basis = eft.explicit_operators(4, ibp=True)
-        doc = to_document(basis)
+        doc = to_document(basis, hermiticity=False)
         self.assertEqual(validate(doc), [])
         self.assertEqual(invariance_errors(doc), [])
         reps = {rep["id"]: rep for rep in doc["model"]["representations"]}
@@ -237,9 +258,15 @@ class TestComponentTensors(unittest.TestCase):
         ]
         self.assertIn(["SU2_2", "SU2_2", "SU2_2", "SU2_4*"], mixed)
         self.assertIn(["SU2_2", "SU2_2*", "SU2_4", "SU2_4*"], mixed)
-        self.assertEqual(
-            from_document(doc).expressions(), expressions(basis, TextPrinter())
-        )
+        # the document numbers its tensors in components c1, c2, ... and
+        # writes an identity as a contracted index: the basis prints
+        # `S4[a] S4*[b] c1[a,b]`, with the symbols of each class
+        printed = Document.load(doc).expressions()
+        self.assertEqual(len(printed), len(expressions(basis, TextPrinter())))
+        self.assertIn(("S4[a] S4*[a]", ""), printed)
+        symbols = [t["symbol"] for t in doc["tensors"].values() if t["kind"] == "components"]
+        self.assertEqual(sorted(symbols, key=lambda s: int(s[1:])),
+                         ["c%d" % k for k in range(1, len(symbols) + 1)])
 
     def test_many_factors(self):
         """The gauge labels of a fourth simple factor are not those of the

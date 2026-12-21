@@ -32,8 +32,9 @@ by sigma. The operators of the class are Lorentz x gauge invariants with
 the shapes they are kept in (`invariants`), chosen jointly on the orbits of
 H (`ContentHermiticity.hermitian_invariants`), so that the chosen set is
 closed under H: going through the structures in the reduction's
-preference order (complete invariants first, as in `invariants`), a
-structure v is
+preference order (complete invariants first and, if there are more
+operators than the class needs, again with the structures that are
+non-zero in more shapes first, as in `invariants`), a structure v is
 
 - 'self' when H v = phase v modulo the operators chosen before, in every
   shape it is kept in: it gets real (flavor-twisted) coefficients, H O = O
@@ -51,6 +52,8 @@ The real parameters of the hermitian Lagrangian are then those of the
 class.
 """
 
+from __future__ import annotations
+
 import functools
 
 from basisgen.clifford import Bilinear, PairingKind, chiral_projector, transposed_projectors
@@ -66,8 +69,9 @@ from basisgen.lorentz_structures import (
     bilinear_key,
     structure_groups,
 )
-from basisgen.invariants import Invariant, Selection
+from basisgen.invariants import Invariant, Selection, in_order, lower_bound, most_shapes_first
 from basisgen.optional_sympy_import import sp
+from basisgen.radicals import exact_number
 from basisgen.reality import check_real_field, invariant_form
 
 
@@ -197,9 +201,7 @@ def _adjoint_form(irrep, basis):
     from basisgen.serialization import weight_to_gell_mann
 
     inverse = weight_to_gell_mann(irrep, basis, special_unitary_rank(irrep.algebra), ADJOINT)
-    return (inverse.conjugate() * inverse.inv()).applyfunc(
-        lambda value: sp.nsimplify(sp.simplify(value))
-    )
+    return (inverse.conjugate() * inverse.inv()).applyfunc(exact_number)
 
 
 def gauge_conjugation(gauge, sigma, slot_list, fields, space=None):
@@ -295,6 +297,12 @@ def _apply_reality(components, k, reality, slot, factor):
     return {key: value for key, value in expanded.items() if value != 0}
 
 
+def n_operators(invariants):
+    """The number of operators of hermitian invariants: a 'pair' is an
+    operator and its conjugate."""
+    return sum(2 if invariant.kind == "pair" else 1 for invariant in invariants)
+
+
 class ContentHermiticity:
     """Hermiticity of the sectors of a self-conjugate `ContentReduction`."""
 
@@ -351,14 +359,24 @@ class ContentHermiticity:
         """[invariants.Invariant] of the class, chosen jointly on the orbits
         of H (see the module docstring), with `kind` 'self' (written as an
         exact hermitian combination) or 'pair' (c O + h.c., the conjugate
-        not listed)."""
+        not listed), in the order of `invariants.in_order`."""
         space = self.reduction.structure_space(self.sectors, self._values)
-        domain = space.domain
-        convert = converter(domain)
         partner = {shapes: self._permuted_shapes(shapes) for shapes in space.shapes}
         for shapes, image in partner.items():
             if image not in partner:
                 raise ValueError("conjugate flavor sector missing")
+        chosen = self._choice(space, partner, range(space.size))
+        if len(space.shapes) > 1 and n_operators(chosen) > lower_bound(space):
+            fewer = self._choice(space, partner, most_shapes_first(space))
+            if n_operators(fewer) < n_operators(chosen):
+                chosen = fewer
+        return in_order(chosen)
+
+    def _choice(self, space, partner, columns):
+        """[Invariant]: the choice of the passes of the module docstring
+        through `columns`."""
+        domain = space.domain
+        convert = converter(domain)
         selection = Selection(space)
         chosen = {}
         one = domain.one
@@ -389,7 +407,7 @@ class ContentHermiticity:
             )
 
         for first_pass in (True, False):
-            for column in range(space.size):
+            for column in columns:
                 if selection.done():
                     break
                 if column in chosen:
@@ -403,7 +421,7 @@ class ContentHermiticity:
         # it gives one 'self' operator per group of shapes of equal phase.
         # Only reached when the passes above leave the selection incomplete,
         # so that the choice of every other class is unchanged.
-        for column in range(space.size):
+        for column in columns:
             while not selection.done():
                 invariant = attempt(column, False, split=True)
                 if invariant is None:

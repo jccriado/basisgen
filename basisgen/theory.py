@@ -1,4 +1,4 @@
-"""Theories: a Lagrangian on top of an operator document (experimental).
+r"""Theories: a Lagrangian on top of an operator document (experimental).
 
 A basis says which operators exist; a theory says which of them enter a
 Lagrangian and with which coefficients. It is stored in the document as
@@ -23,33 +23,45 @@ Lagrangian and with which coefficients. It is stored in the document as
   operator coefficient of an EFT (`free_theory`, `named_theory`), and the
   couplings of the operators above dimension four of a UV model
   (`canonical_theory`); not the masses nor the renormalizable couplings.
-- `majorana`: the chiral fields that are Majorana fermions (their mass
-  terms -(1/2) M (N^T C N + h.c.)).
+- `majorana`: the chiral fields that are Majorana fermions (their mass terms
+  $-\frac{1}{2} M\, (N^T C N + \text{h.c.})$).
 - `base_fields`: the fields of a base model the theory is written on (the
   SM's, an EFT package's light fields), whose own operators the base
   writes.
-- `terms`: the operators in the Lagrangian. `expression` is SymPy text in
-  the parameters (`-MS**2`, `-1/4`, `lam1`). An operator whose
-  hermiticity role is "pair" enters with its hermitian conjugate. The
-  coefficient of an operator with flavor indices is either a parameter
-  with as many indices, or (`"flavor": "diagonal"`, two indices) an
-  expression times the Kronecker delta of its indices, as in the kinetic
-  and mass terms of fields with flavors. `factor` (an exact number,
-  default 1): the operator enters as `factor * coefficient * O`, so that
-  the coefficient keeps its meaning (`free_theory(..., canonical=True)`:
-  a coefficient 1 is the canonical kinetic term).
+- `terms`: the operators in the Lagrangian. `expression` is text in the
+  parameters (`-MS**2`, `-1/4`, `lam1`), read with a restricted grammar
+  (`parse_coefficient`: integers, parameters, `I`, `+ - * /`, integer
+  powers), never evaluated as Python. An operator whose hermiticity role is
+  "pair" enters with its hermitian conjugate. The coefficient of an operator
+  with flavor indices is either a parameter with as many indices, or
+  (`"flavor": "diagonal"`, two indices) an expression times the Kronecker delta
+  of its indices, as in the kinetic and mass terms of fields with flavors.
+  `factor` (an exact number, default 1): an operator $O$ with coefficient $c$
+  enters as $f\, c\, O$, $f$ the factor, so that the coefficient keeps its
+  meaning (`free_theory(..., canonical=True)`: a coefficient 1 is the canonical
+  kinetic term).
 
 `canonical_theory` gives the general theory of a renormalizable basis
 (canonical kinetic and mass terms, free couplings otherwise) and
 `free_theory` one free coefficient per operator (MatchmakerEFT EFTs).
 `rename_parameter`, `set_to_zero` and `drop_operators` (with
 `baryon_violating_operators`) edit a theory.
+
+A script uses the methods of `basisgen.Document` (`canonical_theory`,
+`free_theory`, `edit`), which give the document with its theory; the
+functions here give the theory alone, and have more options.
 """
 
+from __future__ import annotations
+
+import ast
+import keyword
+import numbers
 import re
 from fractions import Fraction
 
 from basisgen.optional_sympy_import import sp
+from basisgen.radicals import exact_number
 from basisgen.serialization import exact, parse_exact
 
 
@@ -88,9 +100,9 @@ def is_theta_term(cls, op, fields):
     )
 
 
-def lagrangian_operators(doc, allow_unanalysed=False):
-    """[(class, operator, role)] of the operators that can enter a
-    Lagrangian: the h.c. partners and the theta terms are left out."""
+def lagrangian_operators(doc, allow_unanalysed=False) -> list[tuple[dict, dict, str]]:
+    r"""[(class, operator, role)] of the operators that can enter a
+    Lagrangian: the h.c. partners and the $\theta$ terms are left out."""
     fields = {field["name"]: field for field in doc["model"]["fields"]}
     out = []
     for cls in doc["classes"]:
@@ -101,8 +113,10 @@ def lagrangian_operators(doc, allow_unanalysed=False):
             if role is None:
                 if not allow_unanalysed:
                     raise ValueError(
-                        "hermiticity not analysed (%s): use hermiticity=True "
-                        "or allow_unanalysed" % op["coefficient"]["name"]
+                        "hermiticity not analysed (%s): use a document with hermitian "
+                        "operators (the default of the bases, modulo total derivatives "
+                        "and statistics: not to_document(hermiticity=False))"
+                        % op["coefficient"]["name"]
                     )
                 role = "unanalysed"
             if role != "skip":
@@ -118,34 +132,129 @@ def sanitized(name):
     return re.sub(r"[^A-Za-z0-9]", "x", name.replace("bar", "c"))
 
 
+def coefficient_names(operators, prefix) -> dict[str, str]:
+    """{coefficient name: `prefix` + its `sanitized` name} of `operators`,
+    one to one: when coefficients of different operators have one
+    sanitized name (the conjugate `Hbar` of `H` and a field `Hc`), the
+    first in the order of `operators` keeps it and the others get `v2`,
+    `v3`, ... after it (a name no other operator has)."""
+    names = list(dict.fromkeys(op["coefficient"]["name"] for op in operators))
+    taken = {prefix + sanitized(name) for name in names}
+    out, owners = {}, set()
+    for name in names:
+        candidate = base = prefix + sanitized(name)
+        k = 1
+        while candidate in owners:
+            k += 1
+            candidate = "{}v{}".format(base, k)
+            if candidate in taken:
+                candidate = base
+        owners.add(candidate)
+        taken.add(candidate)
+        out[name] = candidate
+    return out
+
+
+# Parameter names
+
+
+def check_parameter_name(name, what="parameter", doc=None) -> None:
+    """Raise TypeError if `name` is not a string, ValueError if it cannot
+    name a parameter of a theory (`what`: the parameter, for the message):
+    it is a symbol (letters and digits, starting with a letter, as the
+    document format has them), not a Python keyword and not `I`, the
+    imaginary unit of the coefficient text. With `doc`, nor the name of one
+    of its fields.
+
+    These are the rules of the documents. The names that a target of an
+    export reserves (`E`, `Pi`, `Ga`, the gauge couplings of a FeynRules
+    model, ...) are checked by its writer (`basisgen.feynrules.ModelWriter`
+    refuses them when it writes the model)."""
+    if not isinstance(name, str):
+        raise TypeError("{}: the name of the parameter, a string, not {!r}".format(what, name))
+    if not _SYMBOL.match(name):
+        raise ValueError("{} {!r}: use letters and digits, starting with a letter".format(what, name))
+    if keyword.iskeyword(name):
+        raise ValueError("{} {!r} is a Python keyword".format(what, name))
+    if name == "I":
+        raise ValueError("{} 'I' is the imaginary unit of the coefficients: choose another "
+                         "name".format(what))
+    if doc is None:
+        return
+    for field in doc["model"]["fields"]:
+        if name in (field["name"], field.get("display")):
+            raise ValueError("{} {!r} is the name of a field".format(what, name))
+
+
+def check_masses(doc, masses) -> dict[str, str]:
+    """`masses` ({field name: mass parameter}) checked against `doc`: known
+    fields, no gauge field, valid names (`check_parameter_name`), one
+    mass parameter per field. Returns it as a dict."""
+    masses = dict(masses or {})
+    fields = {field["name"]: field for field in doc["model"]["fields"]}
+    unknown = set(masses) - set(fields)
+    if unknown:
+        raise ValueError("masses of unknown fields %s" % sorted(unknown))
+    for name, mass in masses.items():
+        if fields[name]["lorentz"] in ("field_strength", "gauge_field"):
+            raise ValueError("gauge field %s is massless" % name)
+        check_parameter_name(mass, "the mass parameter of %s" % name, doc)
+    owners = {}
+    for name, mass in masses.items():
+        owners.setdefault(mass, []).append(name)
+    shared = {mass: names for mass, names in owners.items() if len(names) > 1}
+    if shared:
+        raise ValueError("one mass parameter for several fields: {} (give each field its own; "
+                         "the flavors of a field share its mass)".format("; ".join(
+                             "{} of {}".format(mass, ", ".join(names)) for mass, names in shared.items())))
+    return masses
+
+
+def _check_distinct(parameters):
+    """Raise ValueError if two parameters have one name (a mass named as a
+    generated coupling)."""
+    seen = set()
+    repeated = []
+    for parameter in parameters:
+        if parameter["name"] in seen:
+            repeated.append(parameter["name"])
+        seen.add(parameter["name"])
+    if repeated:
+        raise ValueError("parameter names used twice: {} (a mass parameter with the name of a "
+                         "coupling?)".format(", ".join(sorted(set(repeated)))))
+
+
 # Theories
 
 
 def free_theory(doc, prefix="alpha", allow_unanalysed=False, masses=None, majorana=(),
-                base_fields=(), canonical=False):
-    """Every operator with its own free coefficient `prefix + name`, flavor
+                base_fields=(), canonical=False) -> dict:
+    r"""Every operator with its own free coefficient `prefix + name`, flavor
     indices included (a MatchmakerEFT EFT), declared a Wilson coefficient.
     `masses` ({field: parameter}) only gives the particle classes their
     masses: the mass operators keep their free coefficients. `majorana`,
     `base_fields`: recorded in the theory (see the module docstring).
 
     `canonical`: the kinetic and mass operators (quadratic in one field,
-    d <= 4: those `canonical_theory` recognizes) carry the canonical
-    factor (the term's "factor"), so that a coefficient 1 is the canonical
-    kinetic term and a mass coefficient is the mass parameter: -1/4 F F,
-    |D X|^2 and 1/2 (D X)^2, psibar i Dslash psi (-1 when BasisGen's
-    operator is minus it), -X* X and -1/2 X^2 (coefficient M^2), -psibar
-    psi (coefficient m: the Dirac mass "pair", c psibar P psi + h.c., with
-    c = m real), -1/2 N^T C N for a Majorana field (coefficient M), and
-    the vectors' as in `canonical_theory`. The coefficients stay free
-    (with the operator's flavor indices: canonical is a coefficient
-    delta_ij)."""
-    masses = dict(masses or {})
+    $d \le 4$: those `canonical_theory` recognizes) carry the canonical factor
+    (the term's "factor"), so that a coefficient 1 is the canonical kinetic
+    term and a mass coefficient is the mass parameter: $-\frac{1}{4} F F$,
+    $\lvert D X\rvert^2$ and $\frac{1}{2} (D X)^2$,
+    $\bar\psi\, i \gamma^\mu D_\mu \psi$ ($-1$ when BasisGen's operator is
+    minus it), $-X^\dagger X$ and $-\frac{1}{2} X^2$ (coefficient $M^2$),
+    $-\bar\psi \psi$ (coefficient $m$: the Dirac mass "pair",
+    $c\, \bar\psi P \psi + \text{h.c.}$, with $c = m$ real),
+    $-\frac{1}{2} N^T C N$ for a Majorana field (coefficient $M$), and the
+    vectors' as in `canonical_theory`. The coefficients stay free (with the
+    operator's flavor indices: canonical is a coefficient $\delta_{ij}$)."""
+    masses = check_masses(doc, masses)
     parameters = [dict(name=mass, real=True, indices=0) for mass in masses.values()]
     terms = []
     fields = {field["name"]: field for field in doc["model"]["fields"]}
-    for cls, op, role in lagrangian_operators(doc, allow_unanalysed):
-        name = prefix + sanitized(op["coefficient"]["name"])
+    operators = lagrangian_operators(doc, allow_unanalysed)
+    names = coefficient_names([op for _, op, _ in operators], prefix)
+    for cls, op, role in operators:
+        name = names[op["coefficient"]["name"]]
         n = len(op["coefficient"]["indices"])
         parameters.append(dict(
             name=name, real=is_real_coefficient(op, role), indices=n, wilson_coefficient=True
@@ -155,11 +264,12 @@ def free_theory(doc, prefix="alpha", allow_unanalysed=False, masses=None, majora
         if factor is not None and factor != 1:
             term["factor"] = exact(factor)
         terms.append(term)
+    _check_distinct(parameters)
     return dict(masses=masses, parameters=parameters, terms=terms,
                 majorana=sorted(majorana), base_fields=sorted(base_fields))
 
 
-def named_theory(doc, names, prefix="alpha", allow_unanalysed=False, masses=None):
+def named_theory(doc, names, prefix="alpha", allow_unanalysed=False, masses=None) -> dict:
     """`free_theory` with chosen names: `names` maps a free coefficient's
     name (`prefix + operator name`) to its new name. Every key must be a
     free coefficient, every new name a new identifier, distinct from the
@@ -173,9 +283,9 @@ def named_theory(doc, names, prefix="alpha", allow_unanalysed=False, masses=None
     repeated = sorted({n for n in final if final.count(n) > 1})
     if repeated:
         raise ValueError("coefficient names used twice: %s" % ", ".join(repeated))
-    for name in final:
-        if not re.match(r"^[A-Za-z][A-Za-z0-9_]*$", name):
-            raise ValueError("coefficient name %r is not an identifier" % name)
+    for old, new in names.items():
+        if new != old:
+            check_parameter_name(new, "coefficient name", doc)
     for parameter in theory["parameters"]:
         parameter["name"] = names.get(parameter["name"], parameter["name"])
     for term in theory["terms"]:
@@ -222,10 +332,10 @@ def _vector_kinetic_form(op):
 def _fermion_kinetic_value(op):
     """The coefficient of a kinetic operator of a fermion in psibar i
     Dslash psi: 1 if the operator is psibar i Dslash P psi modulo IBP, -1
-    if it is minus that (BasisGen writes it as I/2 (D psibar) gamma P psi -
-    I/2 psibar gamma P D psi). In BMHV, the evanescent part of a Dirac
+    if it is minus that (BasisGen writes it as i/2 (D psibar) gamma P psi -
+    i/2 psibar gamma P D psi). In BMHV, the evanescent part of a Dirac
     field's is a 'pair', O = psibar P_X gamma P_X D psi with O^dagger =
-    -O|_(X -> -X) modulo IBP: its coefficient is I (c O + h.c.), or -I."""
+    -O|_(X -> -X) modulo IBP: its coefficient is i (c O + h.c.), or -i."""
     if (op.get("hermiticity") or {}).get("kind") == "pair":
         if len(op["terms"]) != 1:
             raise _unexpected(op, "kinetic")
@@ -297,6 +407,9 @@ def _canonical_value(cls, op, fields, masses, complete=False, majorana=frozenset
     field = fields[name]
     lorentz, n = field["lorentz"], cls["n_derivatives"]
     mass = masses.get(name)
+    if lorentz == "gauge_field":
+        # the quadratic counterterms of a formal gauge field (W_mu^2, W_mu^2 D^2): free couplings
+        return None
     if lorentz == "field_strength":
         monomial = _single_term(op)
         if monomial is None or monomial["epsilons"]:
@@ -344,41 +457,42 @@ def _canonical_value(cls, op, fields, masses, complete=False, majorana=frozenset
 
 
 def canonical_theory(doc, masses=None, prefix="lam", renormalizable=True, complete=False, majorana=(),
-                     base_fields=()):
-    """The general theory of a basis: canonical kinetic terms (-1/4 F F,
-    |D X|^2 and 1/2 (D X)^2 for complex and real scalars, psibar i Dslash
-    psi, -1/2 |V_mu nu|^2 and -1/4 V_mu nu V^mu nu for complex and real
-    vectors, with V_mu nu = D_mu V_nu - D_nu V_mu), mass terms -M^2 |X|^2,
-    -1/2 M^2 X^2, -M psibar psi, M^2 |V|^2 and 1/2 M^2 V^2 for the fields
-    in `masses` ({field: mass parameter}; flavors share it), and a free
-    coupling `prefix + name` for every other operator, with the operator's
-    flavor indices. (The vector kinetic terms are written modulo
-    commutators [D, D] ~ F: the couplings of V V F are free anyway.)
+                     base_fields=()) -> dict:
+    r"""The general theory of a basis: canonical kinetic terms
+    ($-\frac{1}{4} F F$, $\lvert D X\rvert^2$ and $\frac{1}{2} (D X)^2$ for
+    complex and real scalars, $\bar\psi\, i \gamma^\mu D_\mu \psi$,
+    $-\frac{1}{2} \lvert V_{\mu\nu}\rvert^2$ and
+    $-\frac{1}{4} V_{\mu\nu} V^{\mu\nu}$ for complex and real vectors, with
+    $V_{\mu\nu} = D_\mu V_\nu - D_\nu V_\mu$), mass terms
+    $-M^2 \lvert X\rvert^2$, $-\frac{1}{2} M^2 X^2$, $-M \bar\psi \psi$,
+    $M^2 \lvert V\rvert^2$ and $\frac{1}{2} M^2 V^2$ for the fields in `masses`
+    ({field: mass parameter}; flavors share it), and a free coupling
+    `prefix + name` for every other operator, with the operator's flavor
+    indices. (The vector kinetic terms are written modulo commutators
+    $[D, D] \sim F$: the couplings of $V V F$ are free anyway.)
 
     The couplings of the operators above dimension four are declared Wilson
     coefficients; `majorana` and `base_fields` are recorded in the theory.
 
-    The fields are taken in their mass basis and the gamma5 masses rotated
-    away: tadpoles of real scalars, quadratic terms mixing two fields,
-    Majorana masses and I psibar gamma5 psi are left out, and so are the
-    mass terms of the fields not in `masses`. With `complete`, they are
-    not: each gets a free coupling, as every other operator (the general
-    theory, closed under renormalization: one loop generates them). So a
-    light field with flavors given no mass gets a general mass matrix (its
-    mass operator's coupling, with the operator's flavor indices); one
-    given a mass keeps the universal diagonal mass (its mass basis, as for
-    a heavy field in matching), which one loop does not keep diagonal.
-    `base_fields`: the fields of a base the model is written on (the SM's,
-    an EFT package's light fields), whose mass terms the base writes. `majorana`: chiral fields (gauge singlets) that are Majorana
-    fermions, whose mass M in `masses` is -(1/2) M (N^T C N + h.c.). The kinetic and mass terms of a field with flavors are
-    diagonal ("flavor": "diagonal").
-    With `renormalizable`, the basis must stop at d = 4; otherwise the
-    operators above it get free couplings too."""
-    masses = dict(masses or {})
+    The fields are taken in their mass basis and the $\gamma_5$ masses rotated
+    away: tadpoles of real scalars, quadratic terms mixing two fields, Majorana
+    masses and $i \bar\psi \gamma_5 \psi$ are left out, and so are the mass
+    terms of the fields not in `masses`. With `complete`, they are not: each
+    gets a free coupling, as every other operator (the general theory, closed
+    under renormalization: one loop generates them). So a light field with
+    flavors given no mass gets a general mass matrix (its mass operator's
+    coupling, with the operator's flavor indices); one given a mass keeps the
+    universal diagonal mass (its mass basis, as for a heavy field in matching),
+    which one loop does not keep diagonal. `base_fields`: the fields of a base
+    the model is written on (the SM's, an EFT package's light fields), whose
+    mass terms the base writes. `majorana`: chiral fields (gauge singlets) that
+    are Majorana fermions, whose mass $M$ in `masses` is
+    $-\frac{1}{2} M\, (N^T C N + \text{h.c.})$. The kinetic and mass terms of a
+    field with flavors are diagonal ("flavor": "diagonal"). With
+    `renormalizable`, the basis must stop at $d = 4$; otherwise the operators
+    above it get free couplings too."""
+    masses = check_masses(doc, masses)
     fields = {field["name"]: field for field in doc["model"]["fields"]}
-    unknown = set(masses) - set(fields)
-    if unknown:
-        raise ValueError("masses of unknown fields %s" % sorted(unknown))
     majorana = frozenset(majorana)
     for name in majorana:
         field = fields.get(name)
@@ -393,7 +507,9 @@ def canonical_theory(doc, masses=None, prefix="lam", renormalizable=True, comple
             raise ValueError("gauge field %s is massless" % name)
     parameters = [dict(name=mass, real=True, indices=0) for mass in masses.values()]
     terms = []
-    for cls, op, role in lagrangian_operators(doc):
+    operators = lagrangian_operators(doc)
+    names = coefficient_names([op for _, op, _ in operators], prefix)
+    for cls, op, role in operators:
         if renormalizable and parse_exact(cls["dimension"]) > 4:
             raise ValueError("canonical_theory is for renormalizable bases (d <= 4)")
         value = _canonical_value(cls, op, fields, masses, complete, majorana, frozenset(base_fields))
@@ -402,7 +518,7 @@ def canonical_theory(doc, masses=None, prefix="lam", renormalizable=True, comple
         n = len(op["coefficient"]["indices"])
         term = dict(operator=op["id"])
         if value is None:
-            value = prefix + sanitized(op["coefficient"]["name"])
+            value = names[op["coefficient"]["name"]]
             parameters.append(dict(
                 name=value, real=is_real_coefficient(op, role), indices=n,
                 wilson_coefficient=bool(parse_exact(cls["dimension"]) > 4),
@@ -415,11 +531,12 @@ def canonical_theory(doc, masses=None, prefix="lam", renormalizable=True, comple
         elif complete and n == 0 and role == "pair" and _gamma5_mass_free(cls, op, fields, masses):
             # c psibar P psi + h.c. with c = -M + I lam: the Dirac mass and
             # the gamma5 mass -lam I psibar gamma5 psi
-            extra = prefix + sanitized(op["coefficient"]["name"])
+            extra = names[op["coefficient"]["name"]]
             parameters.append(dict(name=extra, real=True, indices=0, wilson_coefficient=False))
             value = "{} + I*{}".format(value, extra)
         term["coefficient"] = value
         terms.append(term)
+    _check_distinct(parameters)
     return dict(masses=masses, parameters=parameters, terms=terms,
                 majorana=sorted(majorana), base_fields=sorted(base_fields))
 
@@ -436,7 +553,7 @@ def _canonical_factor(cls, op, fields, majorana):
     value = _canonical_value(cls, op, fields, {content[0][0]: str(unit)}, majorana=majorana)
     if not value:
         return None
-    return sp.sympify(value, locals={str(unit): unit}).subs(unit, 1)
+    return parse_coefficient(value, {str(unit): unit}).subs(unit, 1)
 
 
 def _gamma5_mass_free(cls, op, fields, masses):
@@ -455,83 +572,161 @@ def _gamma5_mass_free(cls, op, fields, masses):
     )
 
 
-# Editing a theory
+# Coefficient text
 
 _SYMBOL = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
+
+_BINARY = {
+    ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b,
+    ast.Mult: lambda a, b: a * b, ast.Div: lambda a, b: a / b,
+}
+
+
+def parse_coefficient(text, symbols=None) -> sp.Expr:
+    """The SymPy expression of the coefficient text `text` (a theory
+    term's "coefficient"), read with a restricted grammar, never
+    evaluated as Python: integers, names (`symbols` {name: Symbol}, the
+    others as new symbols; `I` is the imaginary unit unless a symbol),
+    `+ - * /`, `**` with an integer exponent, unary signs and
+    parentheses. Anything else: ValueError."""
+    symbols = symbols or {}
+    if not isinstance(text, str):
+        raise ValueError("coefficient %r: not a string" % (text,))
+    try:
+        tree = ast.parse(text.strip(), mode="eval")
+    except SyntaxError:
+        raise ValueError("coefficient %r: not an expression in the parameters" % text) from None
+
+    def integer(node):
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            value = integer(node.operand)
+            return None if value is None else (-value if isinstance(node.op, ast.USub) else value)
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            return node.value
+        return None
+
+    def build(node):
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            return sp.Integer(node.value)
+        if isinstance(node, ast.Name):
+            if node.id in symbols:
+                return symbols[node.id]
+            return sp.I if node.id == "I" else sp.Symbol(node.id)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            operand = build(node.operand)
+            return -operand if isinstance(node.op, ast.USub) else operand
+        if isinstance(node, ast.BinOp) and type(node.op) in _BINARY:
+            left, right = build(node.left), build(node.right)
+            if isinstance(node.op, ast.Div) and right == 0:
+                raise ValueError("coefficient %r: division by zero" % text)
+            return _BINARY[type(node.op)](left, right)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+            exponent = integer(node.right)
+            if exponent is None or abs(exponent) > 64:
+                raise ValueError("coefficient %r: only small integer powers" % text)
+            return build(node.left) ** exponent
+        raise ValueError("coefficient %r: only numbers, parameters, + - * / and integer powers"
+                         % text)
+
+    return build(tree.body)
+
+
+# Editing a theory
 
 
 def _parameter_symbols(theory):
     return {p["name"]: sp.Symbol(p["name"]) for p in theory["parameters"]}
 
 
-def _substitute(theory, name, value):
-    """The terms with `name` replaced by the SymPy expression `value` in
-    their coefficients (only the coefficients that contain it are
-    rewritten); terms whose coefficient vanishes are left out."""
+def _parsed_terms(theory):
+    """[(term, its coefficient's expression)] of a theory."""
     symbols = _parameter_symbols(theory)
-    terms = []
-    for term in theory["terms"]:
-        expr = sp.sympify(term["coefficient"], locals=dict(symbols))
-        if symbols[name] in expr.free_symbols:
-            expr = expr.subs(symbols[name], value)
+    return [(term, parse_coefficient(term["coefficient"], symbols)) for term in theory["terms"]]
+
+
+def _substitute(parsed, values):
+    """`parsed` ([(term, expression)], `_parsed_terms`) with the symbols of
+    `values` ({Symbol: SymPy expression}) replaced, all at once, in the
+    coefficients (only the coefficients that contain one are rewritten);
+    the terms whose coefficient vanishes are left out."""
+    out = []
+    replaced = set(values)
+    for term, expr in parsed:
+        if expr.free_symbols & replaced:
+            expr = expr.xreplace(values)
             if expr == 0:
                 continue
             term = dict(term, coefficient=str(expr))
-        terms.append(term)
-    return terms
+        out.append((term, expr))
+    return out
 
 
-def _prune(theory):
+def _prune(theory, parsed=None):
     """`theory` without the parameters no term uses (masses are kept)."""
-    symbols = _parameter_symbols(theory)
     used = set(theory.get("masses", {}).values())
-    for term in theory["terms"]:
-        expr = sp.sympify(term["coefficient"], locals=dict(symbols))
+    for _, expr in parsed if parsed is not None else _parsed_terms(theory):
         used |= {str(s) for s in expr.free_symbols}
     return dict(theory, parameters=[p for p in theory["parameters"] if p["name"] in used])
 
 
-def rename_parameter(doc, old, new):
-    """The theory of `doc` with the parameter `old` called `new` (in the
-    coefficients and the masses)."""
-    theory = doc["theory"]
+def _renamed_declaration(doc, theory, old, new):
+    """The parameters and masses of `theory` with `old` called `new`
+    (checked), its terms as they are."""
     parameters = {p["name"]: p for p in theory["parameters"]}
     if old not in parameters:
         raise ValueError("no parameter %s" % old)
-    if new == old:
-        return theory
-    if not _SYMBOL.match(new):
-        raise ValueError("parameter name %r: use letters and digits, starting with a letter" % new)
+    check_parameter_name(new, "parameter name", doc)
     if new in parameters:
         raise ValueError("there is already a parameter %s" % new)
-    if new in {field["name"] for field in doc["model"]["fields"]}:
-        raise ValueError("%s is the name of a field" % new)
     if not parameters[old]["real"] and "bar" in new:
         raise ValueError("complex parameter %s: MatchmakerEFT takes names with bar for "
                          "complex conjugates" % new)
-    renamed = dict(theory, parameters=[
-        dict(p, name=new) if p["name"] == old else p for p in theory["parameters"]
-    ])
-    # the old symbol may still be parsed: substitute before renaming the declaration
-    terms = _substitute(theory, old, sp.Symbol(new))
-    masses = {field: new if mass == old else mass for field, mass in theory["masses"].items()}
-    return dict(renamed, terms=terms, masses=masses)
+    return dict(
+        theory,
+        parameters=[dict(p, name=new) if p["name"] == old else p for p in theory["parameters"]],
+        masses={field: new if mass == old else mass for field, mass in theory["masses"].items()},
+    )
 
 
-def set_to_zero(doc, name):
+def _with_terms(theory, parsed):
+    return dict(theory, terms=[term for term, _ in parsed])
+
+
+def rename_parameter(doc, old, new) -> dict:
+    """The theory of `doc` with the parameter `old` called `new` (in the
+    coefficients and the masses)."""
+    theory = doc["theory"]
+    if new == old and old in {p["name"] for p in theory["parameters"]}:
+        return theory
+    renamed = _renamed_declaration(doc, theory, old, new)
+    parsed = _substitute(_parsed_terms(theory), {sp.Symbol(old): sp.Symbol(new)})
+    return _with_terms(renamed, parsed)
+
+
+def _zeroed(theory, names, parsed):
+    """(theory, parsed terms) with the parameters `names` set to 0 (see
+    `set_to_zero`)."""
+    parsed = _substitute(parsed, {sp.Symbol(name): sp.S.Zero for name in names})
+    zeroed = dict(
+        theory,
+        terms=[term for term, _ in parsed],
+        masses={field: mass for field, mass in theory["masses"].items() if mass not in names},
+        parameters=[p for p in theory["parameters"] if p["name"] not in names],
+    )
+    return _prune(zeroed, parsed), parsed
+
+
+def set_to_zero(doc, name) -> dict:
     """The theory of `doc` with the parameter `name` set to 0: the terms
     whose coefficient vanishes are left out, and so are the parameters no
     longer used. A mass parameter set to 0 makes its fields massless."""
     theory = doc["theory"]
     if name not in {p["name"] for p in theory["parameters"]}:
         raise ValueError("no parameter %s" % name)
-    terms = _substitute(theory, name, 0)
-    masses = {field: mass for field, mass in theory["masses"].items() if mass != name}
-    zeroed = dict(theory, terms=terms, masses=masses)
-    return _prune(dict(zeroed, parameters=[p for p in theory["parameters"] if p["name"] != name]))
+    return _zeroed(theory, {name}, _parsed_terms(theory))[0]
 
 
-def drop_operators(doc, operator_ids):
+def drop_operators(doc, operator_ids) -> dict:
     """The theory of `doc` without the terms of the operators
     `operator_ids`, and without the parameters no longer used."""
     ids = set(operator_ids)
@@ -539,12 +734,89 @@ def drop_operators(doc, operator_ids):
     return _prune(dict(theory, terms=[t for t in theory["terms"] if t["operator"] not in ids]))
 
 
-def baryon_violating_operators(doc, baryon_numbers):
+def edited_theory(doc, names=None, zero=None, baryon=None) -> dict:
+    """The theory of `doc` edited, in this order: without the terms that
+    violate baryon number (`baryon`: {field name: baryon number}, see
+    `baryon_violating_operators`), with the parameters `zero` set to 0
+    (`set_to_zero`) and with the parameters renamed (`names`: {parameter:
+    new name}, `rename_parameter`, one after the other). The parameters
+    are those of the theory of `doc`; one that an earlier step removes is
+    skipped. The coefficients are read once."""
+    names, zero = edit_arguments(names, zero)
+    declared = {p["name"] for p in doc["theory"]["parameters"]}
+    unknown = (set(zero) | set(names)) - declared
+    if unknown:
+        raise ValueError("unknown parameters {}".format(", ".join(sorted(unknown))))
+    theory = doc["theory"]
+
+    def current():
+        return {p["name"] for p in theory["parameters"]}
+
+    if baryon:
+        edited = dict(doc, theory=theory)
+        theory = drop_operators(edited, baryon_violating_operators(edited, baryon))
+    parsed = _parsed_terms(theory)
+    zero = [name for name in dict.fromkeys(zero) if name in current()]
+    if zero:
+        theory, parsed = _zeroed(theory, set(zero), parsed)
+    renames = {}  # {name before the renames: its name after them}
+    for old, new in names.items():
+        new = str(new).strip()
+        if old in current() and new and new != old:
+            theory = _renamed_declaration(doc, theory, old, new)
+            origin = next((first for first, last in renames.items() if last == old), old)
+            renames[origin] = new
+    if renames:
+        parsed = _substitute(parsed, {
+            sp.Symbol(old): sp.Symbol(new) for old, new in renames.items() if old != new
+        })
+        theory = _with_terms(theory, parsed)
+    return theory
+
+
+def edit_arguments(names, zero) -> tuple[dict, list]:
+    """(names, zero) of an edit: `names` a dict {parameter: new name} (or
+    None), `zero` a list of parameters, or one parameter (a string), or
+    None. Other types: TypeError."""
+    if names is None:
+        names = {}
+    if not isinstance(names, dict):
+        raise TypeError("names: a dict {parameter: new name}, not %r" % (names,))
+    if zero is None:
+        zero = []
+    elif isinstance(zero, str):
+        zero = [zero]
+    elif isinstance(zero, (list, tuple, set, frozenset)):
+        zero = list(zero)
+    else:
+        raise TypeError("zero: a list of parameter names, or one name, not %r" % (zero,))
+    for name in list(names) + zero:
+        if not isinstance(name, str):
+            raise TypeError("parameter names are strings, not %r" % (name,))
+    return dict(names), zero
+
+
+def baryon_number(value) -> sp.Rational:
+    """A baryon number as an exact number: an int, a Fraction, a float
+    (identified as the charges of the fields are: 0.333... is 1/3) or
+    exact text ("1/3")."""
+    if isinstance(value, str):
+        number = parse_exact(value)
+    elif isinstance(value, numbers.Real) and not isinstance(value, bool):
+        number = exact_number(value)
+    else:
+        raise TypeError("a baryon number is a number or text like '1/3', not %r" % (value,))
+    if not number.is_Rational:
+        raise ValueError("baryon number %r: not a rational number" % (value,))
+    return number
+
+
+def baryon_violating_operators(doc, baryon_numbers) -> list[str]:
     """The ids of the operators of the theory of `doc` whose field content
     has non-zero baryon number. `baryon_numbers`: {field name: number}
     (exact text or Fraction; missing fields have 0); conjugate fields have
     the opposite number."""
-    numbers = {name: parse_exact(str(value)) for name, value in baryon_numbers.items()}
+    numbers = {name: baryon_number(value) for name, value in baryon_numbers.items()}
     unknown = set(numbers) - {field["name"] for field in doc["model"]["fields"]}
     if unknown:
         raise ValueError("baryon numbers of unknown fields %s" % sorted(unknown))
@@ -566,7 +838,7 @@ def baryon_number_assignment(doc, known):
     baryon number, or None if there are none (the theory violates B). Free
     numbers (fields whose B no term fixes) are set to 0."""
     names = [field["name"] for field in doc["model"]["fields"]]
-    fixed = {name: parse_exact(str(value)) for name, value in known.items()}
+    fixed = {name: baryon_number(value) for name, value in known.items()}
     unknown = {name: sp.Symbol("B_" + name) for name in names if name not in fixed}
     in_theory = {term["operator"] for term in doc["theory"]["terms"]}
     equations = []
@@ -587,7 +859,7 @@ def baryon_number_assignment(doc, known):
     (solution,) = solutions
     free = {s: 0 for s in unknown.values()}
     return {
-        name: Fraction(str(sp.nsimplify(value.subs(free))))
+        name: Fraction(str(exact_number(value.subs(free))))
         for name, value in zip(unknown, solution)
     }
 
@@ -644,26 +916,27 @@ class Theory:
                 "indices, or diagonal" % (name, n)
             )
 
-    def is_diagonal(self, op):
-        """The coefficient is an expression times delta of the flavors."""
+    def is_diagonal(self, op) -> bool:
+        r"""The coefficient is an expression times $\delta_{ij}$ of the flavor
+        indices."""
         return op["id"] in self.diagonal
 
-    def factor(self, op):
+    def factor(self, op) -> sp.Expr | int:
         """The number the operator is written with besides its coefficient
         (the term's "factor": `free_theory(..., canonical=True)`), 1 by
         default."""
         return self.factors.get(op["id"], 1)
 
-    def bare_parameter(self, text, op=None):
+    def bare_parameter(self, text, op=None) -> str | None:
         """The parameter that is the whole coefficient, or None (also for
         the diagonal coefficient of `op`)."""
         if op is not None and op["id"] in self.diagonal:
             return None
         return text if text in self.parameters else None
 
-    def expression(self, text, op=None):
+    def expression(self, text, op=None) -> sp.Expr:
         """The SymPy expression of a coefficient, checked."""
-        expr = sp.sympify(text, locals=dict(self.symbols))
+        expr = parse_coefficient(text, self.symbols)
         unknown = {str(s) for s in expr.free_symbols} - set(self.parameters)
         if unknown:
             raise ValueError("coefficient %s: undeclared parameters %s" % (text, sorted(unknown)))
@@ -676,14 +949,14 @@ class Theory:
                 raise ValueError("%s has %d flavor indices" % (text, n))
         return expr
 
-    def is_complex(self, name):
+    def is_complex(self, name) -> bool:
         return not self.parameters[name]["real"]
 
-    def wilson_coefficients(self):
+    def wilson_coefficients(self) -> set[str]:
         """The names of the parameters declared Wilson coefficients."""
         return {name for name, p in self.parameters.items() if p.get("wilson_coefficient")}
 
-    def classes(self):
+    def classes(self) -> list[tuple[dict, list[tuple[dict, str, str]]]]:
         """[(class, [(operator, role, coefficient text)])] in document order."""
         out, index = [], {}
         for cls, op, role, text in self.terms:
@@ -693,3 +966,9 @@ class Theory:
                 out.append((cls, []))
             out[index[key]][1].append((op, role, text))
         return out
+
+
+__all__ = [
+    "Theory", "free_theory", "named_theory", "canonical_theory", "lagrangian_operators",
+    "rename_parameter", "set_to_zero", "drop_operators", "baryon_violating_operators",
+]

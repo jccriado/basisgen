@@ -42,6 +42,33 @@ ones taken before (kept in all those shapes); then it fills the remaining
 dimensions of each W_lambda with incomplete ones (kept in the shapes where
 they are independent). When every invariant is complete in the first pass,
 the kept columns of each shape are those of the per-shape reduction.
+
+**The fewest operators.** An invariant fills one dimension of each W_lambda
+it is kept in, so a class has at least max_lambda m_lambda operators
+(`lower_bound`), and the two passes may take more: a structure that
+vanishes in a shape, taken first, leaves that shape to another one (in
+`Q^3 l` of the SMEFT, the structure with the two quarks of a bilinear
+contracted in SU(2) has no antisymmetric part, and the next one is kept
+only in it; one structure with the three symmetries does, as in the Warsaw
+basis). When the two passes give more than the bound, they are made again
+with the structures that are non-zero in more shapes first
+(`most_shapes_first`), and that choice replaces the first one if it has
+fewer operators. With one shape (one flavor, or no identical fields with
+flavors) nothing changes.
+
+The bound is not always reached: the structures are the columns of V, and
+there may be too few that are non-zero in several shapes (in d dimensions,
+`u^2 d e` at dimension six has 10 operators, and no 9 structures span its
+shapes, of multiplicities 7 and 8).
+
+The operators of a class are listed with those kept in more shapes first,
+and in the preference order among them (`in_order`). The 4D bases take the
+operators in their order, each in the shapes where it is independent of
+those before it (`four_dimensions`), so that the operators that carry
+several flavor symmetries are the ones that stay: on shell, the SMEFT has
+as many operators as the bases of the literature, also with flavors (84 at
+dimension six, the Warsaw basis with the conjugates, and 36 at dimension
+seven).
 """
 
 import dataclasses
@@ -50,7 +77,12 @@ import itertools
 import math
 
 from basisgen.coefficients import sparse_columns
-from basisgen.statistics_reduction import group_permutation, structure_symmetrizer
+from basisgen.statistics_reduction import (
+    group_permutation,
+    is_factored,
+    structure_symmetrizer,
+    symmetrizer_factors,
+)
 
 
 def hook_product(shape):
@@ -212,6 +244,8 @@ class StructureSpace:
         self.mixed = any(not is_row_or_column(shape) for shapes in self.shapes for shape in shapes)
         self._actions = {}
         self._group_elements = None
+        self._flavored_weights = {}
+        self._flavored_images = {}
 
     @property
     def size(self):
@@ -259,19 +293,28 @@ class StructureSpace:
         """e_lambda vector (the product of the groups' Young symmetrizers,
         as they act on structures: `statistics_reduction.structure_symmetrizer`)."""
         for group, shape in zip(self.groups, shapes):
-            out = {}
-            zero = self.domain.zero
-            for permutation, coefficient in structure_symmetrizer(shape).items():
-                full = group_permutation(self.n_positions, group, permutation)
-                c = self.domain.convert(coefficient)
-                for column, value in self.permute(full, vector).items():
-                    new = out.get(column, zero) + c * value
-                    if new:
-                        out[column] = new
-                    else:
-                        out.pop(column, None)
-            vector = out
+            if is_factored(shape):
+                for factor in reversed(symmetrizer_factors(shape)):
+                    vector = self._apply(group, factor, vector)
+            else:
+                vector = self._apply(group, structure_symmetrizer(shape).items(), vector)
         return vector
+
+    def _apply(self, group, terms, vector):
+        """sum c T(g) vector, for the (permutation of the group's places g,
+        coefficient c) of `terms`."""
+        out = {}
+        zero = self.domain.zero
+        for permutation, coefficient in terms:
+            full = group_permutation(self.n_positions, group, permutation)
+            c = self.domain.convert(coefficient)
+            for column, value in self.permute(full, vector).items():
+                new = out.get(column, zero) + c * value
+                if new:
+                    out[column] = new
+                else:
+                    out.pop(column, None)
+        return out
 
     def group_elements(self):
         """The permutations of identical positions (the product group)."""
@@ -303,18 +346,36 @@ class StructureSpace:
         # the components of (1 - P_S) v in the shapes with flavors, by the
         # central idempotents: Pi v = prod over the groups of
         # sum_g q(g) T(g) v, q(g) = 1/k! sum_{mu: rows <= n_f} d_mu chi_mu(g)
-        for group, rows in zip(self.groups, self.max_rows):
-            weights = _flavored_class_function(len(group), rows)
-            if weights is None:
+        for n, (group, rows) in enumerate(zip(self.groups, self.max_rows)):
+            if _flavored_class_function(len(group), rows) is None:
                 continue  # every shape has flavors: Pi = 1
             out = {}
-            for permutation in itertools.permutations(range(len(group))):
-                weight = weights[_cycle_type(permutation)]
-                if weight:
-                    full = group_permutation(self.n_positions, group, permutation)
-                    _axpy(out, self.permute(full, rest), self.domain.convert(weight), self.domain)
+            for column, value in rest.items():
+                _axpy(out, self._flavored_image(n, column), value, self.domain)
             rest = out
         return not self.relation_residual(rest)
+
+    def _flavored_image(self, n, column):
+        """Pi e_column for the group `n`, with Pi = sum_g q(g) T(g) the sum
+        of its central idempotents of the shapes with flavors (memoized:
+        the sum is over all the permutations of the group)."""
+        key = (n, column)
+        if key not in self._flavored_images:
+            if n not in self._flavored_weights:
+                group, rows = self.groups[n], self.max_rows[n]
+                weights = _flavored_class_function(len(group), rows)
+                self._flavored_weights[n] = [
+                    (group_permutation(self.n_positions, group, permutation), self.domain.convert(weight))
+                    for permutation in itertools.permutations(range(len(group)))
+                    for weight in [weights[_cycle_type(permutation)]]
+                    if weight
+                ]
+            out = {}
+            vector = {column: self.domain.one}
+            for full, weight in self._flavored_weights[n]:
+                _axpy(out, self.permute(full, vector), weight, self.domain)
+            self._flavored_images[key] = out
+        return self._flavored_images[key]
 
 
 def _axpy(target, vector, factor, domain):
@@ -417,13 +478,43 @@ class Selection:
                 )
 
 
+def lower_bound(space):
+    """The fewest operators a class can have: each fills one dimension of
+    the W_lambda it is kept in."""
+    return max(space.multiplicity.values(), default=0)
+
+
+def most_shapes_first(space):
+    """The columns of `space`, those that are non-zero in more shapes
+    first (in their order among those of as many)."""
+    one = space.domain.one
+    shapes = [len(space.nonzero_shapes({column: one})) for column in range(space.size)]
+    return sorted(range(space.size), key=lambda column: -shapes[column])
+
+
+def in_order(invariants):
+    """The operators kept in more shapes first (in their order among those
+    kept in as many): the order of the operators of a class."""
+    return sorted(invariants, key=lambda invariant: -len(invariant.shapes))
+
+
 def joint_choice(space):
     """[Invariant] of a `StructureSpace` (see the module docstring)."""
+    chosen = two_passes(space, range(space.size))
+    if len(space.shapes) > 1 and len(chosen) > lower_bound(space):
+        fewer = two_passes(space, most_shapes_first(space))
+        if len(fewer) < len(chosen):
+            chosen = fewer
+    return in_order(chosen)
+
+
+def two_passes(space, columns):
+    """[Invariant]: the choice of the two passes through `columns`."""
     selection = Selection(space)
     chosen = {}
     one = space.domain.one
     for first_pass in (True, False):
-        for column in range(space.size):
+        for column in columns:
             if selection.done():
                 break
             if column in chosen:

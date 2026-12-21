@@ -29,6 +29,8 @@ so that the remaining values span the adjoint, which is all that rank and
 coordinate computations need.
 """
 
+from __future__ import annotations
+
 import dataclasses
 import functools
 import itertools
@@ -574,7 +576,16 @@ def _adjoint_blocks(labels, n, internal):
 
 def candidates(n, slot_kinds):
     """Candidate named tensors for slots {position: index type}, in order
-    of preference."""
+    of preference (the list of `iter_candidates`)."""
+    return list(iter_candidates(n, slot_kinds))
+
+
+def iter_candidates(n, slot_kinds):
+    """The candidate named tensors of `candidates`, in the same order,
+    made as they are needed: the candidates whose fundamental ends cross k
+    times come before those that cross more, so they are made k by k (all
+    the orders of m ends, m! of them, are made only if the candidates of
+    fewer crossings are not enough)."""
     positions = sorted(slot_kinds)
     fundamentals = [p for p in positions if slot_kinds[p] == FUNDAMENTAL]
     antifundamentals = [p for p in positions if slot_kinds[p] == ANTIFUNDAMENTAL]
@@ -582,7 +593,7 @@ def candidates(n, slot_kinds):
 
     difference = len(fundamentals) - len(antifundamentals)
     if difference % n:
-        return []
+        return
 
     internal = _internal_labels()
     epsilons = []
@@ -597,12 +608,16 @@ def candidates(n, slot_kinds):
             epsilons.append(Primitive("epsbar", legs))
             f_ends += legs
 
-    out = []
+    choices = []
     for size in range(len(adjoints) + 1):
         for on_lines in itertools.combinations(adjoints, size):
             in_loops = [a for a in adjoints if a not in on_lines]
-            loop_options = _adjoint_blocks(in_loops, n, internal)
-            for crossing, f_order in _bijections(f_ends):
+            choices.append((size, on_lines, in_loops, _adjoint_blocks(in_loops, n, internal)))
+
+    for crossing, orders in _orders_by_crossing(f_ends):
+        out = []
+        for size, on_lines, in_loops, loop_options in choices:
+            for f_order in orders:
                 for distribution in _distributions(list(on_lines), len(fbar_ends)):
                     lines = [
                         Primitive("line", (start,) + inserted + (end,))
@@ -616,7 +631,7 @@ def candidates(n, slot_kinds):
                         # T^E x T^E between two lines joining slots (octet
                         # currents)
                         slot_lines = [
-                            n for n, line in enumerate(lines)
+                            k for k, line in enumerate(lines)
                             if line.indices[0][0] == "s" and line.indices[-1][0] == "s"
                         ]
                         for first, second in itertools.combinations(slot_lines, 2):
@@ -629,9 +644,11 @@ def candidates(n, slot_kinds):
                                 paired[line] = Primitive("line", (start, e, end))
                             out.append(((crossing, 1, 0), epsilons + paired))
 
-    out += _commutator_lines(out, n, internal)
-    out.sort(key=lambda item: item[0])
-    return [NamedTensor(n, tuple(primitives)) for _, primitives in out]
+        # (the commutators of a candidate have its crossings)
+        out += _commutator_lines(out, n, internal)
+        out.sort(key=lambda item: item[0])
+        for _, primitives in out:
+            yield NamedTensor(n, tuple(primitives))
 
 
 def _commutator_lines(out, n, internal):
@@ -664,8 +681,20 @@ def _commutator_lines(out, n, internal):
     return extra
 
 
-def _bijections(f_ends):
-    """Orders of the fundamental ends, with the number of ends that differ
-    from the reference (position) order."""
-    for order in itertools.permutations(f_ends):
-        yield sum(a != b for a, b in zip(order, f_ends)), order
+def _orders_by_crossing(f_ends):
+    """(k, the orders of the fundamental ends that move exactly k of them
+    from their reference (position) order), for k = 0, 1, ...; each list in
+    the order of `itertools.permutations`."""
+    count = len(f_ends)
+    for k in range(count + 1):
+        level = []
+        for moved in itertools.combinations(range(count), k):
+            for image in itertools.permutations(moved):
+                if any(a == b for a, b in zip(moved, image)):
+                    continue
+                order = list(range(count))
+                for a, b in zip(moved, image):
+                    order[a] = b
+                level.append(tuple(order))
+        level.sort()
+        yield k, [tuple(f_ends[i] for i in order) for order in level]

@@ -1,6 +1,7 @@
 import abc
 import collections.abc
 import enum
+import fractions
 import functools
 import itertools
 import operator
@@ -42,9 +43,11 @@ class Algebra(metaclass=abc.ABCMeta):
 
 
 class SimpleAlgebra(Algebra):
-    class IncorrectRank(Exception):
+    class IncorrectRank(ValueError):
         def __init__(self, series, rank, rank_bounds):
-            series = series
+            self.series = series
+            self.rank = rank
+            self.rank_bounds = rank_bounds
             template_msg = (
                 "Unexpected rank {rank} for algebra series {series}. "
                 "The rank n must satisfy: {rank_bounds}"
@@ -86,6 +89,13 @@ class SimpleAlgebra(Algebra):
         return self._hash
 
     def __eq__(self, other):
+        # (type before isinstance, which is slow for these ABCs: equality
+        # is in the inner loops of the counting)
+        if type(other) is SimpleAlgebra:
+            return self.series == other.series and self.rank == other.rank
+        if isinstance(other, SemisimpleAlgebra):
+            # a semisimple algebra of one factor is that factor
+            return other == self
         if not isinstance(other, SimpleAlgebra):
             return False
         else:
@@ -96,6 +106,81 @@ class SimpleAlgebra(Algebra):
 
     def _to_semisimple(self):
         return SemisimpleAlgebra([self])
+
+    @functools.lru_cache(maxsize=None)
+    def _positive_roots_and_symmetrizer(self):
+        """The positive roots, as their coefficients in the simple roots,
+        and the symmetrizer d of the Cartan matrix (`d_i = (α_i, α_i) / 2`
+        up to a common factor), in exact arithmetic."""
+        cartan = self.cartan_matrix
+        n = self.rank
+
+        # the alpha_i-string through a root beta goes from beta - p alpha_i
+        # to beta + q alpha_i, with p - q = <beta, alpha_i^vee>
+        simple = [tuple(int(i == j) for j in range(n)) for i in range(n)]
+        roots = list(simple)
+        known = set(simple)
+        layer = simple
+        while layer:
+            next_layer = []
+            for root in layer:
+                for i in range(n):
+                    p = 0
+                    lower = list(root)
+                    lower[i] -= 1
+                    while tuple(lower) in known:
+                        p += 1
+                        lower[i] -= 1
+                    pairing = sum(root[j] * cartan[j][i] for j in range(n))
+                    if p - pairing > 0:
+                        higher = list(root)
+                        higher[i] += 1
+                        higher = tuple(higher)
+                        if higher not in known:
+                            known.add(higher)
+                            next_layer.append(higher)
+                            roots.append(higher)
+            layer = next_layer
+
+        symmetrizer = [None] * n
+        symmetrizer[0] = fractions.Fraction(1)
+        pending = [0]
+        while pending:
+            j = pending.pop()
+            for i in range(n):
+                if i != j and cartan[i][j] and symmetrizer[i] is None:
+                    symmetrizer[i] = symmetrizer[j] * cartan[i][j] / cartan[j][i]
+                    pending.append(i)
+
+        return roots, symmetrizer
+
+    def dimension(self, highest_weight):
+        """The dimension of the irrep of a highest weight, by the Weyl
+        formula: the product over the positive roots α of
+        (λ + ρ, α) / (ρ, α), exactly."""
+        roots, symmetrizer = self._positive_roots_and_symmetrizer()
+        numerator = denominator = 1
+        for root in roots:
+            numerator *= sum(
+                k * d * (label + 1)
+                for k, d, label in zip(root, symmetrizer, highest_weight)
+            )
+            denominator *= sum(k * d for k, d in zip(root, symmetrizer))
+        return int(fractions.Fraction(numerator) / denominator)
+
+    def conjugate_weight(self, highest_weight):
+        """The highest weight of the conjugate irrep, -w0(λ): the labels
+        permuted by the automorphism of the Dynkin diagram that -w0 is
+        (the identity but for A_n, D_n with n odd, and E6)."""
+        labels = list(highest_weight)
+        if self.series == Series.A:
+            labels.reverse()
+        elif self.series == Series.D and self.rank % 2:
+            labels[-2], labels[-1] = labels[-1], labels[-2]
+        elif self.series == Series.E and self.rank == 6:
+            # the chain 0-1-2-3-4 reversed, with 5 (attached to 2) fixed
+            labels = labels[4::-1] + labels[5:]
+        return Weight(labels)
 
     @property
     def cartan_matrix(self):
@@ -315,21 +400,35 @@ class SemisimpleAlgebra(collections.abc.Iterable, Algebra):
     def __init__(self, simple_algebras):
         self.simple_algebras = simple_algebras
         self.rank = sum(simple_algebra.rank for simple_algebra in simple_algebras)
-        self._hash = hash(tuple(self.simple_algebras))
+        # a semisimple algebra of one factor is equal to that factor, and
+        # hashes like it
+        self._hash = (
+            hash(self.simple_algebras[0])
+            if len(self.simple_algebras) == 1
+            else hash(tuple(self.simple_algebras))
+        )
 
     def __str__(self):
         return " + ".join(map(str, self.simple_algebras))
 
-    __repr__ = __str__
+    def __repr__(self):
+        if not self.simple_algebras:
+            return "SemisimpleAlgebra([])"
+        return str(self)
 
     def __hash__(self):
         return self._hash
 
     def __eq__(self, other):
-        if not isinstance(other, SemisimpleAlgebra):
-            return False
-        else:
-            return list(self.simple_algebras) == list(other.simple_algebras)
+        if self is other:
+            return True
+        if type(other) is not SemisimpleAlgebra:
+            if isinstance(other, SimpleAlgebra):
+                # a semisimple algebra of one factor is that factor
+                return len(self.simple_algebras) == 1 and self.simple_algebras[0] == other
+            if not isinstance(other, SemisimpleAlgebra):
+                return False
+        return list(self.simple_algebras) == list(other.simple_algebras)
 
     def __add__(self, other):
         return SemisimpleAlgebra(
@@ -366,6 +465,21 @@ class SemisimpleAlgebra(collections.abc.Iterable, Algebra):
 
     def join_weights(self, weights):
         return Weight(itertools.chain.from_iterable(weights))
+
+    def dimension(self, highest_weight):
+        """The dimension of the irrep of a highest weight: the product of
+        those of its simple factors."""
+        out = 1
+        for simple_algebra, weight in zip(self, self.split_weight(highest_weight)):
+            out *= simple_algebra.dimension(weight)
+        return out
+
+    def conjugate_weight(self, highest_weight):
+        """The highest weight of the conjugate irrep, factor by factor."""
+        return self.join_weights(
+            simple_algebra.conjugate_weight(weight)
+            for simple_algebra, weight in zip(self, self.split_weight(highest_weight))
+        )
 
     @property
     @functools.lru_cache(maxsize=None)

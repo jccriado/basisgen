@@ -29,9 +29,11 @@ try:
     from sympy.polys.domains.field import Field
     from sympy.polys.domains.simpledomain import SimpleDomain
     from sympy.polys.polyerrors import CoercionFailed
+
+    _DOMAIN_BASES = (Field, CharacteristicZero, SimpleDomain)
 except ImportError:  # no sympy: nothing here can be used
     QQ = None
-    CharacteristicZero = Field = SimpleDomain = object
+    _DOMAIN_BASES = ()
     CoercionFailed = ValueError
 
 
@@ -247,7 +249,7 @@ def _coerce(value):
 _from_sympy = {}
 
 
-class RadicalField(Field, CharacteristicZero, SimpleDomain):
+class RadicalField(*_DOMAIN_BASES):
     """The domain of `Radical`s (a field of characteristic zero)."""
 
     rep = "QQ<sqrt>"
@@ -369,3 +371,25 @@ class RadicalField(Field, CharacteristicZero, SimpleDomain):
 
 
 RADICALS = RadicalField() if QQ is not None else None
+
+
+def exact_number(value):
+    """An exact number in its canonical form, as a sympy number: for a
+    number of the field (sums and products of rationals, `I` and square
+    roots of rationals), the sum of rationals times square roots of
+    squarefree integers, found by exact arithmetic.
+
+    `sympy.nsimplify` is not used for these: it identifies a number from
+    its numerical value, and can return another number that agrees with it
+    to 15 digits ($61 \\sqrt{35} / 35$ becomes a product of fractional
+    powers of primes). It is used only for the numbers with floats (a
+    charge or a dimension given as one), which have to be identified. Any
+    other exact number is simplified as it is."""
+    value = sp.sympify(value)
+    try:
+        return RADICALS.to_sympy(RADICALS.from_sympy(value))
+    except CoercionFailed:
+        pass
+    if value.has(sp.Float):
+        return sp.nsimplify(sp.expand(value))
+    return sp.simplify(value)

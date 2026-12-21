@@ -131,7 +131,16 @@ def spinor_type(chirality):
     return LorentzType(LorentzKind.SPINOR, Chirality(chirality))
 
 
+# A Dirac (vector-like) fermion: both chiralities in one 4-component field.
+# It has no irrep of the Lorentz algebra, so it is a `LorentzType`, which
+# `Field` takes in place of the irrep: Field("psi", Dirac_spinor, ...).
+Dirac_spinor = spinor_type(Chirality.DIRAC)
+
 scalar_type = LorentzType(LorentzKind.SCALAR)
 vector_type = LorentzType(LorentzKind.VECTOR)
-field_strength_type = LorentzType(LorentzKind.FIELD_STRENGTH)
+
+# A field strength F_{mu nu}: the sum of the irreps (1, 0) and (0, 1) of the
+# Lorentz algebra, so also a `LorentzType` in place of the irrep:
+# Field("W", field_strength, ...).
+field_strength = field_strength_type = LorentzType(LorentzKind.FIELD_STRENGTH)
 gauge_field_type = LorentzType(LorentzKind.GAUGE_FIELD)

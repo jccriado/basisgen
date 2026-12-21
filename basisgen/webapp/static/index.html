@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BasisGen</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+      integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+"
+      crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"
+        integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg"
+        crossorigin="anonymous"></script>
+<script>
+  // the theme before the first paint: "light", "dark" or the system's (app.js keeps it)
+  (function () {
+    var theme = null;
+    try { theme = localStorage.getItem("basisgen.webapp.theme"); } catch (error) {}
+    if (theme !== "light" && theme !== "dark") {
+      theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.dataset.theme = theme;
+  })();
+</script>
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">BasisGen <span class="version" id="version"></span></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-define" data-view="define" aria-selected="true">Define</button>
+    <button role="tab" id="tab-results" data-view="results" aria-selected="false">Results <span class="badge" id="results-badge" hidden></span></button>
+  </nav>
+  <div class="jobs" id="jobs" aria-live="polite"></div>
+  <div class="segmented theme" id="theme" role="group" aria-label="Theme">
+    <button data-theme="auto" title="Follow the system">Auto</button>
+    <button data-theme="light">Light</button>
+    <button data-theme="dark">Dark</button>
+  </div>
+</header>
+
+<main>
+  <section class="view" id="view-define" role="tabpanel" aria-labelledby="tab-define">
+    <div class="define-grid">
+      <div class="define-main">
+        <div class="card role-define">
+          <div class="card-head">
+            <h2>Theory</h2>
+            <div class="actions">
+              <label class="inline">Preset
+                <select id="preset"><option value="">—</option></select>
+              </label>
+              <button id="new-theory" class="ghost" title="An empty theory">New</button>
+              <button id="open-theory" class="ghost" title="Open a theory saved as JSON">Open…</button>
+              <button id="save-theory" class="ghost" title="Save the theory as JSON">Save</button>
+              <input type="file" id="open-file" accept=".json,application/json" hidden>
+            </div>
+          </div>
+          <div class="row">
+            <label class="field-label">Name
+              <input id="theory-name" type="text" placeholder="e.g. SingletUV" spellcheck="false">
+            </label>
+            <label class="field-label grow">Gauge algebra
+              <input id="algebra" type="text" placeholder="e.g. SU3 x SU2 (empty: none)" spellcheck="false">
+              <span class="hint" id="algebra-factors"></span>
+            </label>
+            <label class="field-label">U(1) factors
+              <input id="n-u1" type="number" min="0" max="8" step="1" value="0">
+            </label>
+          </div>
+        </div>
+
+        <div class="card role-define">
+          <div class="card-head">
+            <h2>Fields</h2>
+            <div class="actions">
+              <span class="hint">Complex fields enter with their conjugates; check <em>real</em> to list one alone.</span>
+              <button id="add-field">Add field</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="fields" id="fields-table">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div id="spec-messages"></div>
+        </div>
+      </div>
+
+      <aside class="define-side">
+        <div class="card role-action">
+          <div class="card-head"><h2>Methods</h2></div>
+          <div id="methods"><p class="muted">Loading Python in this page: the first visit downloads about 11 MB.</p></div>
+        </div>
+        <details class="card role-code" id="python-card">
+          <summary><h2>Python</h2></summary>
+          <div class="code-wrap">
+            <button class="ghost copy" data-copy="python-code">Copy</button>
+            <pre id="python-code" class="code"></pre>
+          </div>
+        </details>
+      </aside>
+    </div>
+  </section>
+
+  <section class="view" id="view-results" role="tabpanel" aria-labelledby="tab-results" hidden>
+    <div class="results-grid">
+      <aside class="result-list card role-code" id="result-list"></aside>
+      <div class="result-main" id="result-main"></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

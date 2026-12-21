@@ -5,12 +5,15 @@ import warnings
 
 from basisgen import EFT, Field, algebra, boson, irrep, scalar
 from basisgen.ibp import ContentReduction
-from basisgen.invariants import Echelon, character, symmetry_text
+from basisgen.hermiticity import ContentHermiticity, n_operators
+from basisgen.invariants import (
+    Echelon, character, joint_choice, lower_bound, most_shapes_first, symmetry_text, two_passes,
+)
 from basisgen.lorentz_structures import EpsilonPolicy
 from basisgen.optional_sympy_import import sp
 from basisgen.radicals import RADICALS
 from basisgen.serialization import to_document
-from basisgen.smeft import smeft
+from basisgen.standard_model import smeft
 
 QUARKS = {"Q", "u", "d"}
 
@@ -49,15 +52,15 @@ def scalar_reduction(n_fields, n_derivatives):
 
 class TestJointChoice(unittest.TestCase):
     def test_parameters_unchanged(self):
-        """Grouping by invariants keeps the parameters (count_parameters,
-        from the sectors, is the sum over the invariants), and each shape
+        """Grouping by invariants keeps the parameters (the flavor
+        components of the sectors are the sum over the invariants), and each shape
         keeps its multiplicity (asserted by the joint choice)."""
         basis = smeft_basis(3, 6)
-        self.assertEqual(basis.count_parameters(), 21835)
+        self.assertEqual(basis.count(flavors=True), 21835)
         self.assertEqual(
             sum(invariant.n_flavor_components for _, invariant in invariants_of(basis)), 21835
         )
-        self.assertEqual(basis.count(), 500)
+        self.assertEqual(basis.count(), 498)
 
     def test_smeft_b_conserving(self):
         """The B-conserving d = 6 SMEFT (3 flavors), contents with
@@ -78,23 +81,26 @@ class TestJointChoice(unittest.TestCase):
                 for shapes in invariant.shapes:
                     by_shape.setdefault(shapes, []).append(invariant.representative)
             self.assertEqual(
-                by_shape, {s.shapes: sorted(s.representatives) for s in item.sectors}
+                {shapes: sorted(kept) for shapes, kept in by_shape.items()},
+                {s.shapes: sorted(s.representatives) for s in item.sectors},
             )
 
     def test_mixed_shapes(self):
         """Three or more identical fields with flavors: mixed shapes, and
         invariants that need the projection. The B-violating Q^3 l: 12
-        per-shape operators, 7 invariants, 2 complete; phi^3 D^4 and
-        phi^4 D^4 (a real scalar, 2 flavors): none complete."""
+        per-shape operators, 6 invariants (the fewest: 6 of them have the
+        shape [2, 1]), 2 complete; phi^3 D^4 and phi^4 D^4 (a real scalar,
+        2 flavors): 3 invariants each (the fewest), none complete."""
         basis = smeft_basis(
             3, 6, lambda op: sorted((f.name, n) for f, n in op.content.items()) == [("Q", 3), ("l", 1)]
         )
         for key, items in basis.items():
             (item,) = items
             self.assertEqual(sum(s.multiplicity for s in item.sectors), 12)
-            self.assertEqual(len(item.invariants), 7)
+            self.assertEqual(max(s.multiplicity for s in item.sectors), 6)
+            self.assertEqual(len(item.invariants), 6)
             self.assertEqual(sum(invariant.complete for invariant in item.invariants), 2)
-        for n_fields, n_operators, n_invariants in ((3, 4, 3), (4, 9, 4)):
+        for n_fields, n_operators, n_invariants in ((3, 4, 3), (4, 9, 3)):
             reduction = scalar_reduction(n_fields, 4)
             sectors = reduction.sectors()
             invariants = reduction.invariants(sectors=sectors)
@@ -109,8 +115,8 @@ class TestJointChoice(unittest.TestCase):
     def test_rank_4(self):
         """With Dirac products up to rank 4 (the default): the B-conserving
         contents with identical fields have 218 per-shape operators and
-        130 invariants, all complete; Q^3 l has 20 operators and 13
-        invariants, 2 complete."""
+        130 invariants, all complete; Q^3 l has 20 operators and 10
+        invariants (the fewest), 2 complete."""
         basis = smeft_basis(
             3, 6, lambda op: baryon_number(op) == 0 and any(n > 1 for n in op.content.values()),
             max_gamma_rank=4,
@@ -127,8 +133,88 @@ class TestJointChoice(unittest.TestCase):
         for key, items in basis.items():
             (item,) = items
             self.assertEqual(sum(s.multiplicity for s in item.sectors), 20)
-            self.assertEqual(len(item.invariants), 13)
+            self.assertEqual(len(item.invariants), 10)
             self.assertEqual(sum(invariant.complete for invariant in item.invariants), 2)
+
+    def spaces(self, basis):
+        for items in basis.values():
+            for item in items:
+                yield item, item.reduction.structure_space(item.sectors)
+
+    def test_fewest_operators(self):
+        """Q^3 l (rank 4): the two passes take 13 structures, the first
+        with no antisymmetric part; with the structures of the three
+        symmetries first they take the fewest, 10."""
+        basis = smeft_basis(
+            3, 6, lambda op: sorted((f.name, n) for f, n in op.content.items()) == [("Q", 3), ("l", 1)],
+            max_gamma_rank=4,
+        )
+        for item, space in self.spaces(basis):
+            self.assertEqual(lower_bound(space), 10)
+            first = two_passes(space, range(space.size))
+            self.assertEqual(len(first), 13)
+            self.assertEqual(len(first[0].shapes), 2)
+            one = space.domain.one
+            order = most_shapes_first(space)
+            self.assertEqual(sorted(order), list(range(space.size)))
+            n_shapes = [len(space.nonzero_shapes({column: one})) for column in order]
+            self.assertEqual(n_shapes, sorted(n_shapes, reverse=True))
+            self.assertEqual(n_shapes[0], 3)
+            chosen = joint_choice(space)
+            self.assertEqual(chosen, item.invariants)
+            self.assertEqual(len(chosen), 10)
+            self.assertEqual(len(chosen[0].shapes), 3)
+            for invariants in (first, chosen):
+                self.assertEqual(
+                    sum(invariant.n_flavor_components for invariant in invariants),
+                    item.count(flavors=True),
+                )
+
+    def test_bound_not_always_reached(self):
+        """u^2 d e in d dimensions: 10 operators for shapes of
+        multiplicities 7 and 8 (the structures with the two u in a
+        bilinear have one symmetry), those of the two passes."""
+        basis = smeft_basis(
+            3, 6,
+            lambda op: sorted((f.name, n) for f, n in op.content.items())
+            == [("d", 1), ("e", 1), ("u", 2)],
+            max_gamma_rank=4,
+        )
+        (item, space), = self.spaces(basis)
+        self.assertEqual(sorted(space.multiplicity.values()), [7, 8])
+        first = two_passes(space, range(space.size))
+        self.assertEqual(len(first), 10)
+        self.assertEqual(len(two_passes(space, most_shapes_first(space))), 10)
+        self.assertEqual(
+            [i.representative for i in item.invariants],
+            [i.representative for i in sorted(first, key=lambda i: -len(i.shapes))],
+        )
+
+    def test_order(self):
+        """The operators kept in more shapes come first, and in the order
+        of the structures among them."""
+        for n_flavors in (1, 3):
+            for item, space in self.spaces(smeft_basis(n_flavors, 6)):
+                kept = [len(invariant.shapes) for invariant in item.invariants]
+                self.assertEqual(kept, sorted(kept, reverse=True))
+                for n in set(kept):
+                    columns = [i.representative for i in item.invariants if len(i.shapes) == n]
+                    self.assertEqual(columns, sorted(columns))
+
+    def test_one_shape_unchanged(self):
+        """With one flavor (one shape per class), the choice is that of
+        the two passes, in the order of the structures."""
+        for item, space in self.spaces(smeft_basis(1, 6)):
+            self.assertEqual(len(space.shapes), 1)
+            self.assertEqual(item.invariants, two_passes(space, range(space.size)))
+            self.assertEqual(len(item.invariants), lower_bound(space))
+
+    def test_never_more_operators(self):
+        for item, space in self.spaces(smeft_basis(3, 6)):
+            self.assertLessEqual(
+                len(item.invariants), len(two_passes(space, range(space.size)))
+            )
+            self.assertGreaterEqual(len(item.invariants), lower_bound(space))
 
     def test_without_ibp(self):
         """The statistics reduction without IBP (relations R = 0)."""
@@ -139,11 +225,44 @@ class TestJointChoice(unittest.TestCase):
             for item in items:
                 self.assertEqual(
                     sum(invariant.n_flavor_components for invariant in item.invariants),
-                    item.count_parameters(),
+                    item.count(flavors=True),
                 )
 
 
 class TestHermiticity(unittest.TestCase):
+    def test_fewest_operators(self):
+        """A scalar with 2 flavors at dimension 8: in the hermitian choice
+        of phi^2 phi*^2 D^4 the passes take 11 operators, and with the
+        structures of more symmetries first the fewest, 9, as the basis;
+        the hermitian Lagrangian keeps the real parameters."""
+        G = algebra("SU2")
+        phi = Field("phi", scalar, irrep(G, "0"), [1], number_of_flavors=2)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            basis = EFT(G, [phi, phi.conjugate]).explicit_operators(
+                8, ibp=True, content_filter=lambda op: op.content == {phi: 2, phi.conjugate: 2}
+            )
+        improved = 0
+        for key, items in basis.items():
+            (item,) = items
+            hermiticity = ContentHermiticity(item.reduction, item.sectors, [phi, phi.conjugate])
+            space = item.reduction.structure_space(item.sectors, hermiticity._values)
+            partner = {s: hermiticity._permuted_shapes(s) for s in space.shapes}
+            first = hermiticity._choice(space, partner, range(space.size))
+            chosen = hermiticity.hermitian_invariants()
+            self.assertLessEqual(n_operators(chosen), n_operators(first))
+            self.assertEqual(n_operators(chosen), len(item.invariants))
+            if key[1] == 4:
+                self.assertEqual(
+                    (n_operators(first), n_operators(chosen), lower_bound(space)), (11, 9, 9)
+                )
+                improved += 1
+            kept = [len(invariant.shapes) for invariant in chosen]
+            self.assertEqual(kept, sorted(kept, reverse=True))
+        self.assertEqual(improved, 1)
+        doc = to_document(basis, hermiticity=True)
+        self.assertEqual(self.real_parameters(doc), basis.count(flavors=True))
+
     def real_parameters(self, doc):
         out = 0
         for cls in doc["classes"]:
@@ -160,8 +279,8 @@ class TestHermiticity(unittest.TestCase):
         phi = Field("phi", scalar, irrep("SU2", "0"), [0], boson, 1, number_of_flavors=2)
         basis = EFT(algebra("SU2"), [phi]).explicit_operators(8, ibp=True)
         doc = to_document(basis, hermiticity=True)
-        self.assertEqual(self.real_parameters(doc), basis.count_parameters())
-        self.assertEqual(basis.count_parameters(), 134)
+        self.assertEqual(self.real_parameters(doc), basis.count(flavors=True))
+        self.assertEqual(basis.count(flavors=True), 134)
 
 
 class TestHelpers(unittest.TestCase):

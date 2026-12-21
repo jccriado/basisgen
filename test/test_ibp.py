@@ -4,7 +4,8 @@ from unittest import mock
 
 import numpy as np
 
-from basisgen import ibp, smeft
+from basisgen import ibp
+from basisgen import standard_model as sm
 from basisgen.eft import EFT
 from basisgen.explicit import SlotList
 from basisgen.ibp import ContentReduction, Quotient
@@ -22,8 +23,8 @@ from test.lorentz4d import (
     v1_on_shell_count,
 )
 
-phi, phic, B, W = smeft.phi, smeft.phic, smeft.B, smeft.W
-l, lc, e, ec = smeft.L(), smeft.Lc(), smeft.e(), smeft.ec()
+phi, phic, B, W = sm.phi, sm.phic, sm.B, sm.W
+l, lc, e, ec = sm.L(1), sm.Lc(1), sm.e(1), sm.ec(1)
 
 
 def count(operator, n_derivatives, **options):
@@ -94,7 +95,7 @@ class TestGreensBasis(unittest.TestCase):
         self.assertEqual(count(phi**3 * phic**3, 0), 1)
         self.assertEqual(count(phi**2 * phic**2, 2), 4)
         self.assertEqual(count(phi * phic, 4), 1)
-        higgs = EFT(smeft.sm_gauge_algebra, [phi, phic])
+        higgs = EFT(sm.sm_gauge_algebra, [phi, phic])
         basis = higgs.explicit_operators(6, ibp=True, ignore_lower_dimension=True)
         self.assertEqual(basis.count(), 6)
 
@@ -110,7 +111,7 @@ class TestQuotients(unittest.TestCase):
     def test_same_representatives_as_projectors(self):
         # one-row and one-column shapes by quotients, (2, 1) by projectors
         G, q, qc, u, uc, d = (
-            smeft.G, smeft.Q(), smeft.Qc(), smeft.u(), smeft.uc(), smeft.d()
+            sm.G, sm.Q(1), sm.Qc(1), sm.u(1), sm.uc(1), sm.d(1)
         )
         for operator, n, flavors in [
             (phi**2 * phic**2, 2, None),
@@ -122,7 +123,7 @@ class TestQuotients(unittest.TestCase):
             (e * ec * phi * phic, 1, 3),
             (q**3 * l, 0, 3),
             (q**2 * qc**2, 0, 3),
-            (u * uc * d * smeft.dc(), 0, 2),
+            (u * uc * d * sm.dc(1), 0, 2),
         ]:
             reduction = ContentReduction(operator, n)
             with self.subTest(operator=str(operator), n=n, flavors=flavors):
@@ -137,7 +138,7 @@ class TestQuotients(unittest.TestCase):
         the default one with its numbers converted (hermitian conjugates
         need i; other tensors, square roots): the same as the reduction
         done over the larger field."""
-        G, q = smeft.G, smeft.Q()
+        G, q = sm.G, sm.Q(1)
         for operator, n, flavors in [
             (phi**2 * phic**2, 2, None),
             (W**3, 2, None),
@@ -298,7 +299,7 @@ class TestAgainstOracles(unittest.TestCase):
         shell, the equations of motion (an operator and its hermitian
         conjugate count as two). Each field content against v1."""
         off_shell = on_shell = 0
-        for operator in smeft.smeft(flavors).operators(6):
+        for operator in sm.smeft(flavors).operators(6):
             if not operator.content or not operator.is_neutral:
                 continue
             n = 6 - operator.dimension

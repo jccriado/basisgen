@@ -6,7 +6,6 @@ import unittest
 import warnings
 
 from basisgen import EFT, Field, algebra, boson, fermion, irrep, scalar
-from basisgen.explicit_basis import green_basis
 from basisgen.feynrules import (
     Conventions,
     ModelWriter,
@@ -19,7 +18,7 @@ from basisgen.feynrules import (
 from basisgen.optional_sympy_import import sp
 from basisgen.lorentz import Chirality, spinor_type
 from basisgen.serialization import to_document, validate
-from basisgen.smeft import smeft
+from basisgen.standard_model import smeft
 from basisgen.theory import free_theory
 
 from test.feynrules_eval import (
@@ -145,15 +144,15 @@ class TestEpsilonPolicy(unittest.TestCase):
     SMEFT_Green_Bpreserving (App. D of arXiv:2112.10787)."""
 
     def count(self, content, n_derivatives, policy):
-        from basisgen.eft import Operator
+        from basisgen.eft import FieldContent
         from basisgen.ibp import ContentReduction
 
-        reduction = ContentReduction(Operator(content), n_derivatives, epsilon_policy=policy)
+        reduction = ContentReduction(FieldContent(content), n_derivatives, epsilon_policy=policy)
         return sum(sector.multiplicity for sector in reduction.sectors())
 
     def test_counts(self):
         from basisgen.lorentz_structures import EpsilonPolicy
-        from basisgen.smeft import G, Q, Qc, phi, phic, u
+        from basisgen.standard_model import G, Q, Qc, phi, phic, u
 
         cases = [
             # content, n_D, MatchmakerEFT, ours (bosonic_only, matchmaker, everywhere)
@@ -171,7 +170,7 @@ class TestEpsilonPolicy(unittest.TestCase):
                 self.assertGreaterEqual(counts[1], matchmaker)
 
     def test_round_trip(self):
-        doc = to_document(green_basis(smeft(3), 6), hermiticity=True)
+        doc = to_document(smeft(3).green_basis(6), hermiticity=True)
         self.assertEqual(validate(doc), [])
         errors = round_trip_errors(doc, Conventions.generic(doc), seed=2)
         self.assertEqual(errors[:3], [])

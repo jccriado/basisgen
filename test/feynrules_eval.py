@@ -76,8 +76,28 @@ def gamma_product(k, antisymmetrized=True):
 # Tensor networks: lists of (array, labels); Lorentz labels are ('L', name)
 
 
+DELTA = "IndexDelta"  # the array of a Kronecker delta of two gauge labels
+
+
 def contract(factors):
-    """Full contraction; repeated Lorentz labels go through the metric."""
+    """Full contraction; repeated Lorentz labels go through the metric, and
+    a Kronecker delta (`DELTA`) identifies its two labels."""
+    alias = {}
+
+    def resolve(label):
+        while label in alias:
+            label = alias[label]
+        return label
+
+    for array, labels in factors:
+        if isinstance(array, str) and array == DELTA:
+            first, second = map(resolve, labels)
+            if first != second:
+                alias[second] = first
+    factors = [
+        (array, [resolve(label) for label in labels]) for array, labels in factors
+        if not (isinstance(array, str) and array == DELTA)
+    ]
     arrays, subscripts = [], []
     letters = iter("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
     seen = {}
@@ -555,6 +575,8 @@ class FeynRulesEvaluator:
         if name == "Eps":
             return [_Term(1, [(levi_civita(len(args)).astype(complex),
                                [("G", self.symbol(a)) for a in args])])]
+        if name == "IndexDelta":
+            return [_Term(1, [(DELTA, [("G", self.symbol(a)) for a in args])])]
         if name in self.gauge_data:
             return [_Term(1, [(self.gauge_data[name], [("G", self.symbol(a)) for a in args])])]
         raise ValueError("unknown function %s" % name)

@@ -1,0 +1,91 @@
+{#- pdoc's module page, for the pages (`site_pages`) and the modules of the
+    API (`site_modules`), set by docs/build_api.py. The sidebar shows the
+    whole site: the pages with their sections, and the modules of the API.
+    Under the current page it also shows the subsections; under the current
+    module, its members (classes, functions, variables), but not the members
+    of the classes. -#}
+{% extends "default/module.html.jinja2" %}
+
+{% block title -%}
+    {%- if module.modulename in site_pages -%}
+        {{ site_pages[module.modulename] }}
+        {%- if module.modulename != (site_pages | first) %} · BasisGen{% endif -%}
+    {%- else -%}
+        {{ module.modulename }} · BasisGen API
+    {%- endif -%}
+{%- endblock %}
+
+{% block module_list_link %}{% endblock %}
+{% block nav_index %}{% endblock %}
+{% block nav_submodules %}{% endblock %}
+
+{% block nav_members %}
+    {% set up = "../" * module.modulename.count(".") %}
+    <ul class="site-nav">
+        {% for name, title in site_pages.items() %}
+            {% set current = name == module.modulename %}
+            <li class="site-page{{ ' current' if current }}">
+                <a href="{{ up }}{{ name }}.html">{{ title }}</a>
+                <ul>
+                    {% for anchor, section, subsections in page_sections(all_modules[name]) %}
+                        <li>
+                            <a href="{{ '' if current else up ~ name ~ '.html' }}#{{ anchor }}">{{ section }}</a>
+                            {% if current and subsections %}
+                                <ul>
+                                    {% for anchor, subsection in subsections %}
+                                        <li><a href="#{{ anchor }}">{{ subsection }}</a></li>
+                                    {% endfor %}
+                                </ul>
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </li>
+        {% endfor %}
+        <li class="site-page">
+            <a href="{{ up }}app/">Web app</a>
+        </li>
+        <li class="site-page">
+            <span>API</span>
+            <ul>
+                {% for name in site_modules %}
+                    {% set current = name == module.modulename %}
+                    <li class="{{ 'current' if current }}">
+                        <a href="{{ up }}{{ name.replace('.', '/') }}.html">{{ name }}</a>
+                        {% if current %}{{ nav_members(module.members.values()) }}{% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        </li>
+    </ul>
+{% endblock %}
+
+{% macro nav_members(members) %}
+    <ul class="memberlist">
+        {% for m in members if is_public(m) | trim %}
+            <li><a class="{{ m.kind }}" href="#{{ m.qualname }}">{{ m.qualname }}</a></li>
+        {% endfor %}
+    </ul>
+{% endmacro %}
+
+{#- The pages have their title as heading; the modules, their name. -#}
+{% macro module_name() %}
+    {% if module.modulename in site_pages %}
+        <h1 class="modulename">{{ site_pages[module.modulename] }}</h1>
+    {% else %}
+        <h1 class="modulename">
+            {% set parts = module.modulename.split(".") %}
+            {% for part in parts %}
+                {%- set fullname = ".".join(parts[:loop.index]) -%}
+                {%- if fullname in all_modules and fullname != module.modulename -%}
+                    <a href="./{{ "../" * loop.revindex0 }}{{ part }}.html">{{ part }}</a>
+                {%- else -%}
+                    {{ part }}
+                {%- endif -%}
+                {%- if loop.nextitem -%}
+                    <wbr>.
+                {%- endif -%}
+            {% endfor %}
+        </h1>
+    {% endif %}
+{% endmacro %}

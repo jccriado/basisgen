@@ -249,5 +249,28 @@ class TestSemisimpleAlgebra(unittest.TestCase):
         )
 
 
+class TestAlgebraEdgeCases(unittest.TestCase):
+    """Wrong ranks, products of one factor and the trivial algebra."""
+
+    def test_incorrect_rank_is_a_value_error(self):
+        self.assertTrue(issubclass(SimpleAlgebra.IncorrectRank, ValueError))
+        with self.assertRaises(ValueError):
+            SimpleAlgebra(Series.D, 3)
+
+    def test_one_factor_is_the_simple_algebra(self):
+        su3 = SimpleAlgebra(Series.A, 2)
+        su2 = SimpleAlgebra(Series.A, 1)
+        self.assertEqual(SemisimpleAlgebra([su3]), su3)
+        self.assertEqual(su3, SemisimpleAlgebra([su3]))
+        self.assertEqual(hash(SemisimpleAlgebra([su3])), hash(su3))
+        self.assertEqual(SemisimpleAlgebra([su2, su3])[1:], su3)
+        self.assertNotEqual(SemisimpleAlgebra([su3, su2]), su3)
+        self.assertNotEqual(SemisimpleAlgebra([su2]), su3)
+
+    def test_repr_of_the_trivial_algebra(self):
+        self.assertEqual(repr(SemisimpleAlgebra([])), "SemisimpleAlgebra([])")
+        self.assertEqual(str(SemisimpleAlgebra([])), "")
+
+
 if __name__ == '__main__':
     unittest.main()

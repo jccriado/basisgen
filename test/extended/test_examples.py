@@ -1,12 +1,15 @@
-"""What a new user runs first: the scripts in `examples/` and the code
-blocks of `README.md` and `v2_README.md`, as written.
+"""What a new user runs first: the quickstart of `README.md` (also the
+landing page of the documentation), the examples page of the documentation
+(`docs/pages/examples.py`) and `examples/quickstart.py`, as written.
 
-Each script runs in its own interpreter (the one that runs the tests) and
-must exit without error; the blocks of a README run in order in one
-namespace, in a temporary directory.
+In the pages, the code blocks of each `##` section run in order in one
+namespace, in a temporary directory, and each must print the text block
+under it, where a line `...` stands for any number of lines. The
+`python-console` blocks run as doctests.
 """
 
 import contextlib
+import doctest
 import io
 import json
 import os
@@ -21,20 +24,147 @@ import pytest
 from basisgen.matching import check
 from basisgen.serialization import validate
 
-from .common import case
-
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "examples"
+EXAMPLES_PAGE = ROOT / "docs" / "pages" / "examples.py"
 
-SCRIPTS = [
-    # (script, text expected in the output, extended)
-    ("simple.py", "Total: 11", False),
-    ("field_strength_tensors.py", "(BL)^4: 1", False),
-    ("vector.py", "(W)^2 D^2", False),
-    ("coefficients.py", "", False),
-    ("standard_model.py", "(phi)^6: 1", False),
-    ("SU5_GUT_scalar_potential.py", "(Phi)^4: 2", True),
-]
+FENCE = re.compile(r"^```([\w-]*)\n(.*?)^```\n", re.S | re.M)
+
+
+def sections(text):
+    """The examples of a page: a list of (title, blocks), one per `##`
+    section (the text before the first one is a section titled ""):
+    `blocks` is a list of (language, code, expected output), the output the
+    text block right after a python block, or None."""
+    out = [("", [])]
+    position = 0
+    for match in FENCE.finditer(text):
+        for title in re.findall(r"^## (.*)$", text[position:match.start()], re.M):
+            out.append((title, []))
+        position = match.end()
+        language, code = match.groups()
+        blocks = out[-1][1]
+        if language == "text" and blocks and blocks[-1][0] == "python" and blocks[-1][2] is None:
+            blocks[-1] = (blocks[-1][0], blocks[-1][1], code)
+        else:
+            blocks.append((language, code, None))
+    return [(title, blocks) for title, blocks in out if blocks]
+
+
+def page_sections(path):
+    return sections(path.read_text())
+
+
+def run(code, namespace, name):
+    with contextlib.redirect_stdout(io.StringIO()) as output, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        exec(compile(code, name, "exec"), namespace)
+    return output.getvalue()
+
+
+def matches(output, expected):
+    """Whether `output` is `expected`, each of its lines `...` standing for
+    any number of lines."""
+    pattern = "".join(
+        r"(?:.*\n)*?" if line == "..." else re.escape(line) + r"\n"
+        for line in expected.splitlines()
+    )
+    return re.fullmatch(pattern, output) is not None
+
+
+def run_section(title, blocks, check_output=True):
+    """Run the blocks of a section; the outputs of its python blocks."""
+    namespace, outputs = {}, []
+    for index, (language, code, expected) in enumerate(blocks):
+        name = "{} [block {}]".format(title or "page", index)
+        if language == "python":
+            output = run(code, namespace, name)
+            outputs.append(output)
+            if check_output and expected is not None:
+                assert matches(output, expected), "{}: printed\n{}".format(name, output)
+        elif language == "python-console":
+            test = doctest.DocTestParser().get_doctest(code, namespace, name, None, 0)
+            runner = doctest.DocTestRunner(optionflags=doctest.NORMALIZE_WHITESPACE)
+            with contextlib.redirect_stdout(io.StringIO()) as report:
+                runner.run(test, clear_globs=False)
+            assert runner.failures == 0, report.getvalue()
+            namespace.update(test.globs)  # a doctest runs in a copy
+    return outputs
+
+
+EXAMPLE_SECTIONS = page_sections(EXAMPLES_PAGE)
+
+
+@pytest.mark.parametrize(
+    "title, blocks", EXAMPLE_SECTIONS, ids=[title for title, _ in EXAMPLE_SECTIONS]
+)
+def test_examples_page(title, blocks, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    run_section(title, blocks)
+
+
+def test_examples_page_sections():
+    titles = [title for title, _ in EXAMPLE_SECTIONS]
+    assert titles == [
+        "Groups and representations", "Operator bases",
+        "Documents, Lagrangians and output", "Matching problems",
+    ]
+
+
+def test_readme_quickstart(tmp_path, monkeypatch):
+    """The quickstart of the README prints the output shown under it, and
+    its overview of the interface runs."""
+    monkeypatch.chdir(tmp_path)
+    sections = dict(page_sections(ROOT / "README.md"))
+    assert list(sections) == ["Installation", "Quickstart", "Web app"]
+    (language, _, expected), (overview_language, _, _) = sections["Quickstart"]
+    assert language == overview_language == "python" and expected
+    run_section("Quickstart", sections["Quickstart"])
+
+
+def test_readme_overview(tmp_path, monkeypatch):
+    """The values that the comments of the overview of the README give
+    are those of the expressions they follow."""
+    monkeypatch.chdir(tmp_path)
+    _, (_, code, _) = dict(page_sections(ROOT / "README.md"))["Quickstart"]
+    namespace = {}
+    run(code, namespace, "overview")
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["basis.json", "matching.json"]
+
+    def value(start):
+        line, = [line for line in code.splitlines() if line.startswith(start)]
+        expression, comment = re.split(r"\s{2,}# ", line)
+        return expression, comment
+
+    namespace = {}
+    for line in code.splitlines():  # before the edit of the problem
+        if line.startswith("problem = problem.edit"):
+            break
+        exec(line, namespace)
+    for start, shown in [
+        ("octet * octet", str),
+        ("(octet * octet * octet)", str),
+        ("basis.count()", lambda count: "{} operators".format(count)),
+        ("basis.count(flavors=True)", lambda count: "{} flavor components".format(count)),
+    ]:
+        expression, comment = value(start)
+        assert shown(eval(expression, namespace)) == comment, start
+    expression, comment = value("bg.singlets")
+    assert all(name in str(eval(expression, namespace)) for name in ["f^ABC", "d^ABC"])
+    assert "f^ABC and d^ABC" in comment
+    expression, comment = value("basis.count(by_class=True)")
+    assert comment == "for each class: {(H^2 H*^2, 2): 4, ...}"
+    H = namespace["H"]
+    assert eval(expression, namespace)[H**2 * H.conjugate**2, 2] == 4
+    expression, comment = value("problem.parameters()")
+    assert comment == "['MSigma', 'mH', 'lamSigma3x1', ...]"
+    assert eval(expression, namespace)[:3] == ["MSigma", "mH", "lamSigma3x1"]
+    assert {"lamHHcSigmax1", "lamSigma3x1"} <= set(eval(expression, namespace))
+
+
+def test_landing_page_includes_the_readme():
+    page = (ROOT / "docs" / "pages" / "home.py").read_text()
+    assert ".. include:: ../../README.md" in page
 
 
 def run_script(script, *arguments, cwd=EXAMPLES):
@@ -47,16 +177,7 @@ def run_script(script, *arguments, cwd=EXAMPLES):
 
 def test_every_example_is_tested():
     scripts = {path.name for path in EXAMPLES.glob("*.py") if path.name[0] not in ".#"}
-    assert scripts == {name for name, _, _ in SCRIPTS} | {"quickstart.py"}
-
-
-@pytest.mark.parametrize("script, expected", [
-    case(script, expected, ext=ext, id=script) for script, expected, ext in SCRIPTS
-])
-def test_example(script, expected):
-    result = run_script(script)
-    assert result.returncode == 0, result.stderr[-2000:]
-    assert expected in result.stdout
+    assert scripts == {"quickstart.py"}
 
 
 @pytest.mark.parametrize("dimension", [4, pytest.param(6, marks=pytest.mark.extended)])
@@ -83,61 +204,3 @@ def test_quickstart_without_arguments():
     result = run_script("quickstart.py")
     assert result.returncode != 0
     assert "usage" in result.stderr and "Traceback" not in result.stderr
-
-
-def blocks(readme):
-    return re.findall(r"```python\n(.*?)```", (ROOT / readme).read_text(), re.S)
-
-
-def run_block(readme, index, namespace):
-    code = compile(blocks(readme)[index], "%s[block %d]" % (readme, index), "exec")
-    with contextlib.redirect_stdout(io.StringIO()) as output, warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        exec(code, namespace)
-    return output.getvalue()
-
-
-class TestReadme:
-    def test_v1_readme(self):
-        assert len(blocks("README.md")) == 2
-        output = run_block("README.md", 0, {})
-        assert "Total: 11" in output
-        output = run_block("README.md", 1, {})
-        assert "(BL)^4" in output
-
-    def test_v2_readme(self, tmp_path, monkeypatch):
-        """The blocks that are complete code, in order: the fields, the
-        basis and its outputs, the FeynRules model, the SM extension, the
-        counterterms."""
-        monkeypatch.chdir(tmp_path)
-        assert len(blocks("v2_README.md")) == 7
-        namespace = {}
-        run_block("v2_README.md", 0, namespace)
-        text = run_block("v2_README.md", 1, namespace)
-        assert "==" in text and validate(namespace["doc"]) == []
-        run_block("v2_README.md", 2, namespace)
-        assert (tmp_path / "out" / "fr" / "MyEFT.fr").read_text()
-        assert namespace["doc"]["theory"]["terms"]
-        eft = namespace["eft"]
-        run_block("v2_README.md", 4, namespace)
-        assert validate(namespace["doc"]) == []
-        namespace["eft"] = eft
-        run_block("v2_README.md", 6, namespace)
-        assert namespace["ct"] is not None and namespace["sp"] is not None
-
-    def test_v2_readme_theories(self, tmp_path, monkeypatch):
-        """The block of the theories, for a document of dimension 4 (and
-        `names` given)."""
-        monkeypatch.chdir(tmp_path)
-        namespace = {"names": {}}
-        run_block("v2_README.md", 0, namespace)
-        namespace["doc"] = namespace["eft"].explicit_operators(4, ibp=True).to_document(hermiticity=True)
-        run_block("v2_README.md", 3, namespace)
-        assert namespace["doc"]["theory"]["terms"]
-
-    @pytest.mark.extended
-    def test_v2_readme_as_written(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        namespace = {}
-        for index in range(len(blocks("v2_README.md"))):
-            run_block("v2_README.md", index, namespace)
