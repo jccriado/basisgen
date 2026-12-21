@@ -54,7 +54,7 @@ class TestParameterNames(unittest.TestCase):
     def test_bad_names(self):
         """The theories refuse the names that the documents cannot have."""
         phi, A, doc = scalar_qed()
-        for name in ("I", "lambda", "in", "is", "del", "phi", "A", "M_s", "1m", ""):
+        for name in ("I", "lambda", "in", "is", "del", "phi", "A", "_M", "M-s", "1m", ""):
             with self.subTest(name=name):
                 with self.assertRaises(ValueError):
                     doc.canonical_theory(masses={phi: name})
@@ -102,9 +102,30 @@ class TestParameterNames(unittest.TestCase):
             doc.canonical_theory(masses={S: "M", T: "M"})
 
     def test_check_parameter_name(self):
-        check_parameter_name("MSigma")
+        for name in ("MSigma", "Eee_cS", "Ell_cS1", "a_b_2"):
+            check_parameter_name(name)
+        for name in ("_a", "1a", "a-b", "a'", "mé", "a b", "", "lambda", "I"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                check_parameter_name(name)
         with self.assertRaises(TypeError):
             check_parameter_name(3)
+
+    def test_parameter_names_with_underscores(self):
+        """Names with _ are names of the theories and of the documents;
+        the FeynRules writer refuses them (not Mathematica symbols)."""
+        phi, A, doc = scalar_qed()
+        theory = doc.canonical_theory(masses={phi: "m_phi"})
+        self.assertEqual(theory["theory"]["masses"], {"phi": "m_phi"})
+        self.assertEqual(theory.validate(), [])
+        renamed = theory.edit(names={"m_phi": "m"})
+        coupling = next(name for name in renamed.parameters() if name != "m")
+        renamed = renamed.edit(names={coupling: "Eee_cS"})
+        self.assertIn("Eee_cS", renamed.parameters())
+        self.assertEqual(renamed.validate(), [])
+        for edited, name in ((theory, "m_phi"), (renamed, "Eee_cS")):
+            with self.subTest(name=name), self.assertRaisesRegex(
+                    ValueError, "parameter %s: not a Mathematica symbol" % name):
+                edited.feynrules_files("SQED")
 
     def test_matching_masses(self):
         phi = bg.Field("phi", bg.scalar, charges=[1])

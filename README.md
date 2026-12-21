@@ -36,7 +36,7 @@ python -m venv .venv
 Or, without a clone, the tagged pre-release:
 
 ```sh
-pip install "basisgen[4d] @ git+https://github.com/jccriado/basisgen@v2.0.0a2"
+pip install "basisgen[4d] @ git+https://github.com/jccriado/basisgen@v2.0.0a3"
 ```
 
 The extras are `4d` (NumPy, which the 4D bases, `green_basis_4D` and

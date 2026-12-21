@@ -163,12 +163,14 @@ def test_check_says_what_later_steps_refuse():
                                    method="matching_problem")
     assert check(name="H")["model"]["notes"] == []
     # masses: the rules of the parameters of the theories, and massless fields
-    for mass in ["m_H", "I", "H", "lambda'"]:
+    for mass in ["_m", "I", "H", "lambda'"]:
         assert error(mass=mass)["key"] == "mass", mass
-    # a mass that only FeynRules reserves: a note
-    answer = check(mass="E")
-    assert answer["ok"] and answer["model"]["matching"] == []
-    assert [(n["key"], "FeynRules exports" in n["message"]) for n in answer["model"]["notes"]] == [("mass", True)]
+    # a mass that only FeynRules reserves or cannot take (_): a note
+    for mass in ["E", "m_H"]:
+        answer = check(mass=mass)
+        assert answer["ok"] and answer["model"]["matching"] == [], mass
+        assert [(n["key"], "FeynRules exports" in n["message"])
+                for n in answer["model"]["notes"]] == [("mass", True)], mass
     assert "massless" in error(lorentz="L_spinor", mass="m")["message"]
     assert "massless" in error(lorentz="field_strength", mass="m", irrep=["2"], charges=["0"])["message"]
     assert error(lorentz="R_spinor", heavy=True, mass="")["key"] == "heavy"

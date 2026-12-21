@@ -4,7 +4,7 @@ from setuptools import setup
 
 setup(
     name="basisgen",
-    version="2.0.0a2",
+    version="2.0.0a3",
     description="Operator bases of effective field theories: counting and "
                 "explicit off-shell bases in d dimensions",
     long_description=(pathlib.Path(__file__).parent / "README.md").read_text(encoding="utf-8"),

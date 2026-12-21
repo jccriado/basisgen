@@ -1098,9 +1098,15 @@ class ModelWriter:
         for group in self.conventions.groups.values():  # (FeynRules' Eps for a group's epsilon)
             names += [v for k, v in group.items() if v and not (k == "eps" and v == "Eps")]
         symbols = self.conventions.symbols(self.doc)  # also: no two of them with one name
-        for name in names + list(symbols) + list(self.theory.parameters):
+        for name in names + list(symbols):
             if not SYMBOL.match(name):
                 raise ValueError("%r is not a Mathematica symbol (letters and digits)" % name)
+        for name in self.theory.parameters:
+            if not SYMBOL.match(name):
+                raise ValueError(
+                    "parameter %s: not a Mathematica symbol (letters and digits; _ makes a "
+                    "pattern), which a FeynRules model needs; rename it for this export "
+                    "(Document.edit)" % name)
         for word in PROTECTED:
             for name in names:
                 if word in name:

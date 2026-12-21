@@ -1173,7 +1173,7 @@
           "type": "object",
           "additionalProperties": {
             "type": "string",
-            "pattern": "^[A-Za-z][A-Za-z0-9]*$"
+            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
           }
         },
         "parameters": {
@@ -1189,7 +1189,7 @@
             "properties": {
               "name": {
                 "type": "string",
-                "pattern": "^[A-Za-z][A-Za-z0-9]*$"
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
               },
               "real": {
                 "type": "boolean"

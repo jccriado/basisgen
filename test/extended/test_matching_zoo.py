@@ -192,7 +192,7 @@ class TestChoices:
 
     def test_mass_names(self):
         model = BY_NAME["two real scalars"]
-        for mass in ("M b", "1M", "M_b"):
+        for mass in ("M b", "1M", "_M"):
             with pytest.raises(ValueError):
                 pipeline.quiet(matching_problem, model.algebra, model.eft.fields, ["b"], {"b": mass})
 

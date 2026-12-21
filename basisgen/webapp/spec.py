@@ -663,7 +663,11 @@ class Model:
                 note("field {} {}: the bases and the matching problem work, but not the FeynRules "
                      "exports".format(name, problem), index, "name", blocks_matching=False)
             mass = entry["mass"]
-            if mass and feynrules.SYMBOL.match(mass) and feynrules.writer_symbol(mass):
+            if mass and "_" in mass:
+                note("field {}: its mass {} has _, which Mathematica symbols cannot have: the "
+                     "matching problem works, but not the FeynRules exports".format(name, mass),
+                     index, "mass", blocks_matching=False)
+            elif mass and feynrules.SYMBOL.match(mass) and feynrules.writer_symbol(mass):
                 note("field {}: its mass {} is a name that FeynRules, Mathematica or the model's "
                      "Lagrangian use: the matching problem works, but not the FeynRules exports"
                      .format(name, mass), index, "mass", blocks_matching=False)

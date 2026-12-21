@@ -65,7 +65,7 @@ class TestMatchingProblem(unittest.TestCase):
             ({"A"}, masses, ("UV", "EFT")),  # gauge fields are light
             ({"sigma"}, {"phi": "mphi"}, ("UV", "EFT")),  # heavy without mass
             ({"sigma"}, {"sigma": "phi"}, ("UV", "EFT")),  # mass named as a field
-            ({"sigma"}, {"sigma": "M_s"}, ("UV", "EFT")),  # not a symbol
+            ({"sigma"}, {"sigma": "_M"}, ("UV", "EFT")),  # not an identifier
             ({"sigma"}, masses, ("UV", "UV")),
             ({"sigma"}, masses, ("UV", "")),
             ({"nope"}, masses, ("UV", "EFT")),

@@ -42,6 +42,8 @@ Points not spelled out in the sections below (see the schema):
 - spurion documents (`basisgen.omega`) use `model.global_indices`, the
   `global` entries of fields and slots, and operator `couplings`.
 - since 0.2.4, `model.gauge` marks the global symmetries (§4.2).
+- since 0.2.5, the names of the parameters and masses of a `theory` may
+  contain `_` (§4.7).
 
 ## 1. Scope
 
@@ -504,9 +506,12 @@ theory
   base_fields   # [field name]: the fields of a base model, whose own operators it writes
 ```
 
-- `parameters`: the masses and couplings. `name`: letters and digits,
-  starting with a letter, not a name with a meaning of its own in SymPy,
-  Mathematica or FeynRules (`I`, `E`, `Pi`, `N`, ...), unique.
+- `parameters`: the masses and couplings. `name`: ASCII letters, digits
+  and `_`, starting with a letter, not a Python keyword, not `I` (the
+  imaginary unit of the coefficients), unique. The writers refuse the
+  names their targets cannot take: a FeynRules model, the names with `_`
+  (not Mathematica symbols) and those with a meaning of their own in
+  Mathematica or FeynRules (`E`, `Pi`, `N`, ...).
   `real`: whether the parameter is real. `indices`: its number of flavor
   indices; a parameter with indices is the whole coefficient of its terms
   and takes the flavor indices of the operator's coefficient.

@@ -79,7 +79,7 @@ from basisgen.reality import (
 from basisgen.statistics import Statistics
 
 FORMAT = "basisgen.operators"
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 SCHEMA_PATH = pathlib.Path(__file__).parent / "schema" / "operators.schema.json"
 
 # ASCII Lorentz labels, in the order of printers.GREEK
@@ -2135,7 +2135,7 @@ def _commit():
 
 
 def _generator():
-    out = {"name": "BasisGen", "version": "2.0.0a2"}
+    out = {"name": "BasisGen", "version": "2.0.0a3"}
     commit = _commit()
     if commit:
         out["commit"] = commit

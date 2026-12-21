@@ -127,12 +127,16 @@ class TestTheory(unittest.TestCase):
             ("nope", "x"),  # unknown
             ("kappa", "lamphi2phic2x1"),  # taken
             ("kappa", "phi"),  # a field
-            ("kappa", "k_1"),  # not a symbol
+            ("kappa", "_k"),  # not an identifier of the documents
+            ("kappa", "k-1"),
             ("kappa", "kbar"),  # complex, read by MatchmakerEFT as a conjugate
         ]:
             with self.subTest(old=old, new=new), self.assertRaises(ValueError):
                 rename_parameter(doc, old, new)
         self.assertEqual(rename_parameter(doc, "kappa", "kappa"), doc["theory"])
+        # names with _ (as MatchmakerEFT's evanescent coefficients, Eee_cS)
+        renamed = rename_parameter(doc, "kappa", "k_1")
+        self.assertIn("k_1", [p["name"] for p in renamed["parameters"]])
 
     def test_set_to_zero(self):
         doc = dict(self.uv, theory=set_to_zero(self.uv, "lamphi2sigmacx1"))

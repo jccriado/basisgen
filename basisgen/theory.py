@@ -161,19 +161,20 @@ def coefficient_names(operators, prefix) -> dict[str, str]:
 def check_parameter_name(name, what="parameter", doc=None) -> None:
     """Raise TypeError if `name` is not a string, ValueError if it cannot
     name a parameter of a theory (`what`: the parameter, for the message):
-    it is a symbol (letters and digits, starting with a letter, as the
-    document format has them), not a Python keyword and not `I`, the
-    imaginary unit of the coefficient text. With `doc`, nor the name of one
-    of its fields.
+    it is an identifier (ASCII letters, digits and _, starting with a
+    letter, as the document format has them), not a Python keyword and not
+    `I`, the imaginary unit of the coefficient text. With `doc`, nor the
+    name of one of its fields.
 
     These are the rules of the documents. The names that a target of an
-    export reserves (`E`, `Pi`, `Ga`, the gauge couplings of a FeynRules
-    model, ...) are checked by its writer (`basisgen.feynrules.ModelWriter`
-    refuses them when it writes the model)."""
+    export cannot take are checked by its writer: `basisgen.feynrules.
+    ModelWriter` refuses, when it writes the model, the names with _ (not
+    Mathematica symbols) and those that FeynRules reserves (`E`, `Pi`,
+    `Ga`, the gauge couplings of the model, ...)."""
     if not isinstance(name, str):
         raise TypeError("{}: the name of the parameter, a string, not {!r}".format(what, name))
     if not _SYMBOL.match(name):
-        raise ValueError("{} {!r}: use letters and digits, starting with a letter".format(what, name))
+        raise ValueError("{} {!r}: use letters, digits and _, starting with a letter".format(what, name))
     if keyword.iskeyword(name):
         raise ValueError("{} {!r} is a Python keyword".format(what, name))
     if name == "I":
@@ -574,7 +575,9 @@ def _gamma5_mass_free(cls, op, fields, masses):
 
 # Coefficient text
 
-_SYMBOL = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
+# the parameter names of the documents (`check_parameter_name`); also the
+# pattern of the document format's identifiers
+_SYMBOL = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 _BINARY = {
     ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b,
